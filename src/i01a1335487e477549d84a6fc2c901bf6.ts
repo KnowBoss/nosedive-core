@@ -13,7 +13,7 @@ export type CapeSource = {
 	docs: Record<string, CapeDoc>;
 	/** Each action's and function's entrypoint: its doc id, export name and file. */
 	entries: { id: string; name: string; file: string }[];
-	/** Each kind the repo declares: its name, to its declaration's meta (schema, dropWhen) and links. */
+	/** Each kind the repo declares: its name, to its declaration's meta (schema, dropWhen), gist and links. */
 	kinds: Record<string, unknown>;
 };
 
@@ -39,7 +39,7 @@ export function i01a1335487e477549d84a6fc2c901bf6(repoDir: string, fromSrc = fal
 		const version = versions ? kindVersion(repoDir, file, meta.schema) : undefined;
 		// Whether the version is on the trunk is recorded with it: a trunk only grows, so the answer stays true for whoever wears this build.
 		const dropWhen = dropWhenOf(doc.body);
-		kinds[String(doc.fm.name)] = { ...meta, links: doc.fm.links ?? [], id: doc.fm.id, file, digest: schemaDigest(meta.schema), ...(dropWhen !== undefined ? { dropWhen } : {}), ...(version ? { version, published: onTrunk(repoDir, version) } : {}) };
+		kinds[String(doc.fm.name)] = { ...meta, links: doc.fm.links ?? [], id: doc.fm.id, ...(doc.fm.gist !== undefined ? { gist: String(doc.fm.gist) } : {}), file, digest: schemaDigest(meta.schema), ...(dropWhen !== undefined ? { dropWhen } : {}), ...(version ? { version, published: onTrunk(repoDir, version) } : {}) };
 	};
 	// The kinds a repo keeps in .nosedive/kinds/ are as much its own as those in its kb.
 	const kindsDir = join(repoDir, ".nosedive", "kinds");
