@@ -82,7 +82,7 @@ function ownKinds(hero: Bridge): Record<string, KindMeta> {
 		if (kind.owner !== CORE_OWNER || kind.name !== "kind" || name in kinds) continue;
 		const meta = (doc.fm.meta ?? {}) as { schema?: unknown };
 		const dropWhen = dropWhenOf(doc.body);
-		kinds[name] = { ...meta, links: doc.fm.links ?? [], id: String(doc.fm.id), name, owner: hero.id!, file: relative(hero.dir, path).replace(/\\/g, "/"), repoDir: hero.dir, ...(dropWhen !== undefined ? { dropWhen } : {}) };
+		kinds[name] = { ...meta, links: doc.fm.links ?? [], id: String(doc.fm.id), ...(doc.fm.gist !== undefined ? { gist: String(doc.fm.gist) } : {}), name, owner: hero.id!, file: relative(hero.dir, path).replace(/\\/g, "/"), repoDir: hero.dir, ...(dropWhen !== undefined ? { dropWhen } : {}) };
 	}
 	return kinds;
 }

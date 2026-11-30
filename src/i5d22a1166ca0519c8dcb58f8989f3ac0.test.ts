@@ -5,14 +5,15 @@ import { test } from "node:test";
 import { i01a1337c810a7456876b831d0c873396 as capeManifest } from "./i01a1337c810a7456876b831d0c873396.ts";
 import { CORE, ok, registerRepo, run, setCapes, tempBridge } from "../test/harness.ts";
 
-test("lists the repo's own kinds bare, then each cape's with the spellings that reach them", async () => {
+test("lists the repo's own kinds bare, then each cape's by its friendliest spelling, each with its gist", async () => {
 	const dir = await tempBridge("crud-list");
 	ok(await run(["crud", "core:kind", "An", "idea", "--name", "idea", "--meta", "-"], dir, "schema:\n  type: object\n  additionalProperties: true\n"));
 	const [own, core] = ok(await run(["crud"], dir)).split("\n\n");
-	assert.equal(own, `${basename(dir)}\n  idea`);
+	assert.match(own!, new RegExp(`^${basename(dir)}\\n {2}idea +An idea$`));
 	const lines = core!.split("\n");
 	assert.equal(lines[0], "core");
-	assert.ok(lines.includes(`  (core|nosedive-core|${CORE}):memo`));
+	assert.ok(lines.some((line) => /^ {2}core:memo +The free-form doc/.test(line)));
+	assert.ok(!core!.includes("nosedive-core") && !core!.includes(CORE), "one spelling each");
 	assert.deepEqual(lines.slice(1), [...lines.slice(1)].sort(), "in order");
 });
 

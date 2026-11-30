@@ -17,6 +17,8 @@ export type KindMeta = {
 	next?: string[];
 	links?: unknown;
 	id?: string;
+	/** Its doc's gist; absent when the doc has none, or the build was made before builds recorded gists. */
+	gist?: string;
 	name: string;
 	/** The seeded id of the repo that declares it. */
 	owner: string;
