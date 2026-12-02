@@ -1,5 +1,7 @@
 import type { ActionCall, Ctx } from "./i01a1336a958f71c7beec4db3195c7966.ts";
+import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import { i01a1335487317576a0afd03506ef5555 as readSource } from "./i01a1335487317576a0afd03506ef5555.ts";
+import { i01a147171f057d019118aaa1f269f5fd as findKind } from "./i01a147171f057d019118aaa1f269f5fd.ts";
 import { i01a1471723807d6e8ef228ad9472fff7 as readText } from "./i01a1471723807d6e8ef228ad9472fff7.ts";
 import { i01a14ab1d36771eea2bc6f13bdeb0526 as editKbDocs, type KbEdit } from "./i01a14ab1d36771eea2bc6f13bdeb0526.ts";
 import { i5d22a1166ca0519c8dcb58f8989f3ac0 } from "./i5d22a1166ca0519c8dcb58f8989f3ac0.ts";
@@ -36,7 +38,7 @@ export async function i01a133547dea7604b903b94a5aca2b83(call: ActionCall): Promi
 		case "u5d22a1166ca0519c8dcb58f8989f3ac0": // crud
 			return i5d22a1166ca0519c8dcb58f8989f3ac0(ctx);
 		case "uf4a09298430355a2a473394fbb5103f2": // crud <quid>
-			return if4a09298430355a2a473394fbb5103f2(quid(args.quid), ctx);
+			return if4a09298430355a2a473394fbb5103f2(quid(args.quid, ctx), ctx);
 		case "ubccbde44f93254e0bb6a2af910bc03d9": // crud --read <quid>
 			return ibccbde44f93254e0bb6a2af910bc03d9(quid(args.read), ctx);
 		case "ue9ce704f3ee25e028d2fbff7cd47bfc8": { // crud <kind> <gist>... [--name <name>] [--meta <source>] [--meta:<path> <value>]... [--section:<path> <source>]...
@@ -128,11 +130,18 @@ async function single(ctx: Ctx, name: string | string[], apply: (edit: KbEdit) =
 	}
 }
 
-/** A quid, or a doc's path ending `<quid>.md`, as `next` prints it (listed-paths-accepted). */
-function quid(value: unknown): string {
-	const id = String(value).replace(LISTED, "$1");
-	if (!QUID.test(id)) throw new Error(`not a quid: ${String(value)} (give a quid, or a path ending <quid>.md)`);
-	return id.toLowerCase();
+/** A quid or a doc's path ending `<quid>.md`. Bare `crud <quid>` also checks for a kind missing its gist. */
+function quid(value: unknown, ctx?: Ctx): string {
+	const text = String(value);
+	const id = text.replace(LISTED, "$1");
+	if (QUID.test(id)) return id.toLowerCase();
+	if (ctx && text.split(":").every((part) => SLUG.test(part))) {
+		const bridge = findBridge(ctx.cwd);
+		if (bridge && findKind(text, bridge, ctx.capes)) {
+			throw new Error(`missing gist for ${text}\nUsage: nosedive crud ${text} "<gist>"`);
+		}
+	}
+	throw new Error(`not a quid: ${text} (give a quid, or a path ending <quid>.md)`);
 }
 
 function slug(value: unknown, what: string): string {
