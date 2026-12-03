@@ -15,7 +15,8 @@ import { pinOf } from "./i01a147171f057d019118aaa1f269f5fd.ts";
 import { CORE_OWNER } from "./i01a18e2a3b4b798d98068d4778a158e6.ts";
 import { i01a13354845c7253a55b60bba87285d8 as findKbDoc } from "./i01a13354845c7253a55b60bba87285d8.ts";
 import { i01a141f869c07c4da8288927a559c8ae as mintKbDoc } from "./i01a141f869c07c4da8288927a559c8ae.ts";
-import { i01a141f869bf7f76b5bc81aa991ff9b9 as configuredCapes } from "./i01a141f869bf7f76b5bc81aa991ff9b9.ts";
+import { i01a141f869bf7f76b5bc81aa991ff9b9 as configuredCapes, wornCapes } from "./i01a141f869bf7f76b5bc81aa991ff9b9.ts";
+import { findPackagedRepo } from "./i01a239d0660d7844a909331aa1c6bded.ts";
 import { i01a1337c810a7456876b831d0c873396 as capeManifest } from "./i01a1337c810a7456876b831d0c873396.ts";
 import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig, selectRoot } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
 import { i01a175dbf4517dafa3a9048ecd98ab84 as runMigrations, MIGRATIONS, pendingMigrations, type Migration } from "./i01a175dbf4517dafa3a9048ecd98ab84.ts";
@@ -229,7 +230,10 @@ export async function ie4a628f20d785d3a941ca681bf26e3cf(options: { noCapes: bool
 	for (const name of existsSync(configPath) ? runMigrations(dir, ctx, chain) : []) ctx.out(`migrated ${repo}: ${name}`);
 	// Its capes build next, so their migrations are known before seed writes anything else; a new repo wears none.
 	const failed: string[] = [];
-	if (!noCapes && readRepoConfig(dir)) await buildCapes(dir, ctx, failed);
+	if (!noCapes && readRepoConfig(dir)) {
+		repinPackaged(dir, ctx);
+		await buildCapes(dir, ctx, failed);
+	}
 	if (asking && !noCapes) {
 		const capePending = await pendingCapeMigrations(dir, ctx);
 		if (capePending.length > 0) throw pendingError(ctx, repo, capePending);
@@ -363,6 +367,32 @@ export async function ie4a628f20d785d3a941ca681bf26e3cf(options: { noCapes: bool
 		failed.push(`agent surface: ${err instanceof Error ? err.message : String(err)}`);
 	}
 	if (failed.length > 0) throw new Error(`some capes are not usable:\n${failed.map((failure) => `- ${failure}`).join("\n")}`);
+}
+
+/**
+ * Moves each packaged cape that follows no ref to the commit the running core's package pins it at, so it is built where publish tested it
+ * with this core (seed-repins-packaged-capes). A link with a `ref`, a branch, a tag or a commit, is the pilot's choice and stays as it is.
+ */
+function repinPackaged(dir: string, ctx: Ctx): void {
+	const core = ctx.capes[0]!;
+	const bridge = findBridge(dir)!;
+	for (const root of bridge.roots) {
+		const doc = findKbDoc(root.dir, root.id);
+		if (!doc) continue;
+		const moved: string[] = [];
+		for (const cape of wornCapes({ ...bridge, activeRoot: root.id })) {
+			if (cape.follow || !cape.link.commit) continue;
+			const pin = findPackagedRepo(core, cape.id)?.commit;
+			if (!pin || pin === cape.link.commit) continue;
+			const links = doc.yaml.get("links") as { items: { get(key: string): { set(key: string, value: string): void } | undefined }[] };
+			for (const item of links.items) item.get(cape.key)?.set("commit", pin);
+			moved.push(`${cape.name} (${String(cape.link.commit).slice(0, 7)} to ${pin.slice(0, 7)})`);
+		}
+		if (moved.length === 0) continue;
+		writeKbDoc(doc.path, doc.yaml, doc.body);
+		commitFiles(bridge.dir, [doc.path], `seed: repinned ${moved.join(", ")} where core ${core.version} was tested with them`, core.version);
+		for (const line of moved) ctx.out(`repinned packaged cape ${line}`);
+	}
 }
 
 /** Builds every root's capes, the active root's first, each once: a cape only another root wears is rebuilt too (seed-builds-every-roots-capes). */

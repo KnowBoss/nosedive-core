@@ -121,6 +121,35 @@ test("pass --attach-cape <name> wears a cape the package ships with nothing regi
 	assert.equal(pinned(), git(["rev-parse", "HEAD"], repo));
 });
 
+test("seed moves a packaged cape that follows no ref to the commit the running core's package pins, and leaves one with a ref (seed-repins-packaged-capes)", async () => {
+	const bridge = await tempBridge("configured-capes-packaged-repin");
+	const repo = greetCapeRepo();
+	const tested = git(["rev-parse", "HEAD"], repo);
+	const id = packageRepos("greet-cape", repo, tested);
+	const config = readRepoConfig(bridge)!;
+	const rootPath = config.roots.find((root) => root.id === config.root)!.path;
+	const pinned = () => /commit: ([0-9a-f]{40})/.exec(readFileSync(rootPath, "utf8"))?.[1];
+	ok(await run(["pass", "--attach-cape", "greet-cape"], bridge));
+	assert.equal(pinned(), tested);
+	// A newer core's package pins the cape at a later commit.
+	git(["commit", "-q", "--allow-empty", "-m", "tested with the next core"], repo);
+	const next = git(["rev-parse", "HEAD"], repo);
+	const doc = join(process.env.NOSEDIVE_PACKAGED_REPOS!, `${id}.md`);
+	writeFileSync(doc, readFileSync(doc, "utf8").replace(tested, next));
+	assert.match(ok(await run(["seed"], bridge)), new RegExp(`repinned packaged cape greet-cape \\(${tested.slice(0, 7)} to ${next.slice(0, 7)}\\)`));
+	assert.equal(pinned(), next);
+	assert.equal(configuredCapes(findBridge(bridge)!, core)[0]!.build!.commit, next);
+	assert.match(git(["log", "--format=%s"], bridge), /^seed: repinned greet-cape /m);
+	assert.equal(git(["status", "--porcelain"], bridge), "");
+	// Seeding again with the same package moves nothing.
+	assert.doesNotMatch(ok(await run(["seed"], bridge)), /repinned/);
+	// A ref, here the commit publish first tested, is the pilot's pin: seed keeps it however the package moves.
+	ok(await run(["pass", "--attach-cape", "greet-cape", "--ref", tested], bridge));
+	writeFileSync(doc, readFileSync(doc, "utf8").replace(next, git(["rev-parse", "HEAD~1"], repo)));
+	assert.doesNotMatch(ok(await run(["seed"], bridge)), /repinned/);
+	assert.equal(pinned(), tested);
+});
+
 test("pass --attach-cape prefers the hero's own repo doc of that name over the package's, and takes back a packaged registration it refuses", async () => {
 	const bridge = await tempBridge("configured-capes-packaged-own");
 	const repo = greetCapeRepo();
