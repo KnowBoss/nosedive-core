@@ -5,7 +5,7 @@ import type { Bridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import { i01a1335480c776ba8945020d0af333eb as mintUuid } from "./i01a1335480c776ba8945020d0af333eb.ts";
 import { cacheGit, fetchCache, remoteKey, userDir } from "./i01a15baf13e27bd88dc880d4871f2210.ts";
 
-const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** A credential verifier: the sha256 of a token, in hex. Never the token itself. */
 const VERIFIER = /^[0-9a-f]{64}$/;
 const MOUNT = /^[a-z][a-z0-9-]{0,63}$/;
