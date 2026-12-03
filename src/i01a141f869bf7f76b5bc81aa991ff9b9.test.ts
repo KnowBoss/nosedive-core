@@ -1,16 +1,17 @@
 // configured-capes
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import type { Cape } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import { i01a141f869bf7f76b5bc81aa991ff9b9 as configuredCapes } from "./i01a141f869bf7f76b5bc81aa991ff9b9.ts";
 // @ts-expect-error the shared loader is plain JavaScript
 import { sourceCape } from "../scripts/source-cape.mjs";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { featTree } from "./i01a1901e263b7209a4b5f39a71c568b3.ts";
 import { i01a13a6aba3a763595bd67a4ee4d47bf as findRoot } from "./i01a13a6aba3a763595bd67a4ee4d47bf.ts";
 import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
+import { i01a1335480c776ba8945020d0af333eb as mintUuid } from "./i01a1335480c776ba8945020d0af333eb.ts";
 import { git, greetCapeRepo, ok, registerRepo, run, setCapes, tempBridge, tempDir, kbPath } from "../test/harness.ts";
 
 const idOf = (path: string) => path.replace(/^.*\/|\.md$/g, "");
@@ -82,6 +83,59 @@ test("pass --attach-cape pins the commit its ref resolves to, builds keep to it 
 	ok(await run(["pass", "--attach-cape", id, "--ref", "next"], bridge));
 	assert.equal(pinned(), third);
 	assert.equal(configuredCapes(findBridge(bridge)!, core)[0]!.spec, "greet-cape@next");
+});
+
+/** A package's repos/ holding one repo doc, pinned at `commit`, as publish ships it (packaged-repos); NOSEDIVE_PACKAGED_REPOS points at it. */
+function packageRepos(name: string, origin: string, commit: string): string {
+	const dir = tempDir("packaged");
+	const id = mintUuid();
+	writeFileSync(join(dir, `${id}.md`), `---\nkind: repo\nid: ${id}\nname: ${name}\nmeta:\n  trunk: main\n  commit: ${commit}\n  remotes:\n    origin: ${JSON.stringify(origin)}\n---\n\n# ${name}\n`);
+	process.env.NOSEDIVE_PACKAGED_REPOS = dir;
+	after(() => delete process.env.NOSEDIVE_PACKAGED_REPOS);
+	return id;
+}
+
+test("pass --attach-cape <name> wears a cape the package ships with nothing registered: its repo doc joins the hero, unpinned, and the cape is pinned where publish tested it (packaged-capes)", async () => {
+	const bridge = await tempBridge("configured-capes-packaged");
+	const repo = greetCapeRepo();
+	const tested = git(["rev-parse", "HEAD"], repo);
+	git(["commit", "-q", "--allow-empty", "-m", "moved on since publish"], repo);
+	const id = packageRepos("greet-cape", repo, tested);
+	const config = readRepoConfig(bridge)!;
+	const rootPath = config.roots.find((root) => root.id === config.root)!.path;
+	const pinned = () => /commit: ([0-9a-f]{40})/.exec(readFileSync(rootPath, "utf8"))?.[1];
+	assert.match(ok(await run(["pass", "--attach-cape", "greet-cape"], bridge)), new RegExp(`attached greet-cape \\S+ \\(${tested.slice(0, 7)}\\)`));
+	assert.equal(pinned(), tested, "pinned at the packaged commit, not the trunk's head");
+	const registered = join(bridge, ".nosedive", "repos", `${id}.md`);
+	assert.match(readFileSync(registered, "utf8"), /^kind: repo$/m);
+	assert.doesNotMatch(readFileSync(registered, "utf8"), /commit:/, "the hero's copy holds no pin: the running core's package does");
+	assert.equal(git(["status", "--porcelain"], bridge), "", "the registration is committed with the link");
+	assert.equal(git(["log", "-1", "--format=%s"], bridge), "pass: attach-cape");
+	assert.deepEqual(configuredCapes(findBridge(bridge)!, core).map(({ name, build }) => [name, build?.commit]), [["greet-cape", tested]]);
+	// Attaching again, by name or id, keeps to the package's pin; a ref follows the remote instead.
+	assert.match(ok(await run(["pass", "--attach-cape", "greet-cape"], bridge)), /re-attached greet-cape /);
+	assert.equal(pinned(), tested);
+	assert.match(ok(await run(["pass", "--attach-cape", id, "--ref", "main"], bridge)), /re-attached greet-cape@main /);
+	assert.equal(pinned(), git(["rev-parse", "HEAD"], repo));
+});
+
+test("pass --attach-cape prefers the hero's own repo doc of that name over the package's, and takes back a packaged registration it refuses", async () => {
+	const bridge = await tempBridge("configured-capes-packaged-own");
+	const repo = greetCapeRepo();
+	const own = await registerRepo(bridge, "greet-cape", repo);
+	git(["add", "-A"], bridge);
+	git(["commit", "-qm", "register greet-cape"], bridge);
+	const packaged = packageRepos("greet-cape", repo, git(["rev-parse", "HEAD"], repo));
+	ok(await run(["pass", "--attach-cape", "greet-cape"], bridge));
+	assert.ok(!existsSync(join(bridge, ".nosedive", "repos", `${packaged}.md`)), "the hero's own doc is the one worn");
+	assert.deepEqual(configuredCapes(findBridge(bridge)!, core).map(({ repo }) => repo?.id), [own]);
+
+	const other = await tempBridge("configured-capes-packaged-refused");
+	const plain = greetCapeRepo({ plain: true });
+	const id = packageRepos("not-a-cape", plain, git(["rev-parse", "HEAD"], plain));
+	assert.match((await run(["pass", "--attach-cape", "not-a-cape"], other)).err, /not-a-cape is not a cape/);
+	assert.ok(!existsSync(join(other, ".nosedive", "repos", `${id}.md`)), "nothing registered");
+	assert.equal(git(["status", "--porcelain"], other), "");
 });
 
 test("pass --attach-cape repins a cape link keyed by an older path of its repo doc, rekeying it, never doubling it (attach-cape-repins-moved-link)", async () => {
