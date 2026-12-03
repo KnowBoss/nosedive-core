@@ -12,11 +12,18 @@ export function i01a13dee4b1d78f7a699c3777bf63587(dir: string): Bridge | undefin
 	const config = (parse(readFileSync(configPath, "utf8")) ?? {}) as Record<string, unknown>;
 	const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
-	const roots = (Array.isArray(config.roots) ? config.roots : []).flatMap((path) => {
+	const roots = (Array.isArray(config.roots) ? config.roots : []).flatMap((entry: unknown) => {
+		// A root is its path, or `{ root: <path>, capes: own | inherit }` to say whether it also wears the primary root's capes.
+		const spelled = entry !== null && typeof entry === "object" && !Array.isArray(entry) ? entry as Record<string, unknown> : undefined;
+		const path = spelled ? spelled.root : entry;
 		const id = typeof path === "string" ? QUID.exec(path)?.[1]?.toLowerCase() : undefined;
-		if (!id) throw new Error(`${configPath}: each of \`roots\` is a path to a doc named by its quid, not ${JSON.stringify(path)}`);
+		if (!id) throw new Error(`${configPath}: each of \`roots\` is a path to a doc named by its quid, not ${JSON.stringify(entry)}; a root may also be { root: <path>, capes: own | inherit }`);
+		const extra = spelled ? Object.keys(spelled).filter((key) => key !== "root" && key !== "capes") : [];
+		if (extra.length > 0) throw new Error(`${configPath}: a root in \`roots\` takes only root and capes, not ${extra.join(", ")}`);
+		const capes = spelled?.capes ?? "own";
+		if (capes !== "own" && capes !== "inherit") throw new Error(`${configPath}: a root's capes is own or inherit, not ${JSON.stringify(capes)}`);
 		const at = resolve(dir, path as string);
-		return [{ id, dir: dirname(at), path: at }];
+		return [{ id, dir: dirname(at), path: at, ...(capes === "inherit" ? { capes: "inherit" as const } : {}) }];
 	});
 	const workspace = text(config.workspace);
 	const primary = roots.find((root) => root.id === text(config.id)?.toLowerCase()) ?? roots[0];
