@@ -5,13 +5,15 @@ import { i01a1337c81b57799820f96a757b791d0 as buildCape } from "./i01a1337c81b57
 import { i01a1337d2c14754f9772dc22c1f2edfc as findRepoDoc } from "./i01a1337d2c14754f9772dc22c1f2edfc.ts";
 import { i01a13a6aba3a763595bd67a4ee4d47bf as findRoot } from "./i01a13a6aba3a763595bd67a4ee4d47bf.ts";
 import { wornCapes } from "./i01a141f869bf7f76b5bc81aa991ff9b9.ts";
+import { findPackagedRepo } from "./i01a239d0660d7844a909331aa1c6bded.ts";
 
 const COMMIT = /^[0-9a-f]{40}$/;
 
 /**
  * Attaches a registered cape: builds it at a ref, and links it from the base's root.
  *
- * Resolves the ref, a branch, a tag or a commit, on the repo's origin, else the ref the cape follows already, else the trunk; builds the cape at that commit; and links it from the active root as a `.cape`, pinned there. Attaching a cape that is worn again rebuilds and repins it.
+ * Resolves the ref, a branch, a tag or a commit, on the repo's origin, else the ref the cape follows already, else the commit the running
+ * core's package pins the repo at, else the trunk; builds the cape at that commit; and links it from the active root as a `.cape`, pinned there. Attaching a cape that is worn again rebuilds and repins it.
  *
  * @param ctx What the pass gives the gate: the repo doc passing through, and its `--ref` in its args.
  * @returns Nothing; it prints what it attached.
@@ -24,7 +26,8 @@ export async function ib1271b71723d57c39b4dd36252311704(ctx: GateCtx): Promise<v
 	const worn = wornCapes(bridge).find((cape) => cape.id === doc.id);
 	const repo = findRepoDoc(bridge, name);
 	const ref = typeof ctx.args.ref === "string" ? ctx.args.ref : (worn?.follow ?? "");
-	const commit = resolve(bridge.dir, repo.remote, ref);
+	// With no ref to follow, a repo the package ships is pinned where publish tested it with this core, not at its trunk (packaged-cape-pin).
+	const commit = (ref ? undefined : findPackagedRepo(ctx.core, repo.id)?.commit) ?? resolve(bridge.dir, repo.remote, ref);
 	const built = await buildCape(bridge, repo, commit, ctx.core, [], ctx.out);
 	// Built from where build-cape keeps the clone.
 	const root = findRoot(`${bridge.dir}/.nosedive/capes/src/${repo.id}`, "cape");

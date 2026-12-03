@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { existsSync, mkdirSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { usageHelp, type Args, type Cape, type CapeDoc, type Ctx, type GateCtx, type UsageDescription } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { i01a1335480147d0686528aee80f8ee34 as namespacedUuid } from "./i01a1335480147d0686528aee80f8ee34.ts";
 import { i01a1335482437c9eb145885f65f12aa1 as matchUsage } from "./i01a1335482437c9eb145885f65f12aa1.ts";
@@ -16,6 +16,9 @@ import { i01a14fb092177d36a478d40a47166c97 as gateUsage } from "./i01a14fb092177
 import { i01a14fb79db47f8b94d5196027008697 as buildBase } from "./i01a14fb79db47f8b94d5196027008697.ts";
 import { i01a141f869c07c4da8288927a559c8ae as mintKbDoc } from "./i01a141f869c07c4da8288927a559c8ae.ts";
 import { discardMinted } from "./i01a1b453a16c799bb9ce20fad1a9075b.ts";
+import { i01a13354850c7ba3ba5b8ac41a7b6b11 as listKbDocs } from "./i01a13354850c7ba3ba5b8ac41a7b6b11.ts";
+import { i01a1335483aa776cb84df698b04adc06 as writeKbDoc } from "./i01a1335483aa776cb84df698b04adc06.ts";
+import { findPackagedRepo } from "./i01a239d0660d7844a909331aa1c6bded.ts";
 
 const ANY = "any doc";
 const QUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
@@ -79,38 +82,53 @@ export async function ib4959fbe2cef5f0ba22879fe0bbd5c00(argv: string[], ctx: Ctx
 	const sect = first[0].sect;
 	// The sect's option binds the quid; each gate gets the rest of what its usage bound.
 	const key = sect.replace(/-([a-z0-9])/g, (_, char: string) => char.toUpperCase());
-	const quid = sectValue(String(first[1][key]), ctx.cwd, bridge).toLowerCase();
-	if (!QUID.test(quid)) throw new Error(`not a quid: ${quid}`);
-
-	const edit = editKbDocs(ctx.cwd, core.version, ctx.capes, (warning) => ctx.err(`nosedive: ${warning}`));
-	const doc = edit.doc(quid);
-	const { spelling: kind, kind: declared, identity } = kindOfDoc(doc, bridge, all);
-	const name = String(doc.fm.name);
-	const ids = [...new Set([...gateIds(declared?.links, sect), ...gateIds(doc.fm.links, sect)])];
-	if (ids.length === 0) throw new Error(`${name} links no ${sect}.gate, nor does its kind ${kind}`);
-
-	const linked = ids.map((id) => {
-		const own = usages.filter((usage) => usage.docId === id && usage.sect === sect);
-		if (own.length === 0) throw new Error(`gate ${id} is in no built cape, so nothing was run`);
-		return own;
-	});
-	const runs = linked.flatMap((own) => {
-		// A bare kind in a usage is its cape's own; any other spelling is read in this hero's terms.
-		const takes = (candidate: Usage) => {
-			if (candidate.kind === undefined) return true;
-			const wanted = candidate.kind.includes(":") ? findKind(candidate.kind, bridge, all) : (candidate.cape.kinds[candidate.kind] as { id?: string } | undefined);
-			return declared ? wanted?.id === declared.id : candidate.kind === identity.name;
-		};
-		const usage = own.find((candidate) => matched.has(candidate) && takes(candidate));
-		return usage ? [usage] : [];
-	});
-	if (runs.length === 0) {
-		const theirs = linked.flat().map((usage) => `  ${usage.text}`);
-		throw new Error(`no ${sect} gate ${name} passes through takes \`pass ${argv.join(" ")}\` for a ${kind}; their usages:\n${theirs.join("\n")}`);
+	// Whatever fails from here on, the docs gates minted go again (gate-mints-roll-back), as does a repo doc registered from the package.
+	const minted: string[] = [];
+	const given = String(first[1][key]);
+	const quid = (sect === "attach-cape" ? registeredRepo(given, bridge, core, minted) : undefined) ?? sectValue(given, ctx.cwd, bridge).toLowerCase();
+	// A repo doc registered from the package is committed with whatever the gates write, though no gate changes it.
+	const registered = minted.length > 0;
+	if (!QUID.test(quid)) {
+		discardMinted(minted);
+		throw new Error(`not a quid: ${quid}`);
 	}
 
-	// Whatever fails from here on, the docs gates minted go again (gate-mints-roll-back).
-	const minted: string[] = [];
+	// A refusal before the gates run takes back a repo doc registered from the package too.
+	const { edit, doc, runs } = (() => {
+		try {
+			const edit = editKbDocs(ctx.cwd, core.version, ctx.capes, (warning) => ctx.err(`nosedive: ${warning}`));
+			const doc = edit.doc(quid);
+			const { spelling: kind, kind: declared, identity } = kindOfDoc(doc, bridge, all);
+			const name = String(doc.fm.name);
+			const ids = [...new Set([...gateIds(declared?.links, sect), ...gateIds(doc.fm.links, sect)])];
+			if (ids.length === 0) throw new Error(`${name} links no ${sect}.gate, nor does its kind ${kind}`);
+
+			const linked = ids.map((id) => {
+				const own = usages.filter((usage) => usage.docId === id && usage.sect === sect);
+				if (own.length === 0) throw new Error(`gate ${id} is in no built cape, so nothing was run`);
+				return own;
+			});
+			const runs = linked.flatMap((own) => {
+				// A bare kind in a usage is its cape's own; any other spelling is read in this hero's terms.
+				const takes = (candidate: Usage) => {
+					if (candidate.kind === undefined) return true;
+					const wanted = candidate.kind.includes(":") ? findKind(candidate.kind, bridge, all) : (candidate.cape.kinds[candidate.kind] as { id?: string } | undefined);
+					return declared ? wanted?.id === declared.id : candidate.kind === identity.name;
+				};
+				const usage = own.find((candidate) => matched.has(candidate) && takes(candidate));
+				return usage ? [usage] : [];
+			});
+			if (runs.length === 0) {
+				const theirs = linked.flat().map((usage) => `  ${usage.text}`);
+				throw new Error(`no ${sect} gate ${name} passes through takes \`pass ${argv.join(" ")}\` for a ${kind}; their usages:\n${theirs.join("\n")}`);
+			}
+			return { edit, doc, runs };
+		} catch (error) {
+			discardMinted(minted);
+			throw error;
+		}
+	})();
+
 	const mint: GateCtx["mint"] = (kbDir, fields) => {
 		const made = mintKbDoc(kbDir, fields);
 		minted.push(made.path);
@@ -121,7 +139,7 @@ export async function ib4959fbe2cef5f0ba22879fe0bbd5c00(argv: string[], ctx: Ctx
 	const heard: Committed[] = [];
 	try {
 		await runGates(runs, matched, key, { core, capes, bridge, doc, edit, mint }, heard, ctx);
-		const written = edit.commit({ action: "pass", what: sect });
+		const written = edit.commit({ action: "pass", what: sect }, registered ? [doc] : []);
 		if (written.length > 0) ctx.out(written.join("\n"));
 	} catch (error) {
 		discardMinted(minted);
@@ -183,6 +201,31 @@ function groupedListing(usages: Usage[], bridge: Bridge, capes: Cape[], more: bo
 	}
 	const names = [...groups.keys()].sort((a, b) => Number(a === ANY) - Number(b === ANY) || a.localeCompare(b));
 	return names.map((name) => [name, ...[...groups.get(name)!].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).flatMap(([, usage]) => usageHelp.lines(usage, more))].join("\n")).join("\n\n");
+}
+
+/**
+ * What attach-cape's option names when it is a repo by name, or a repo the package ships that the hero has not registered: the id of
+ * the hero's repo doc of that name, else of the package's, which is registered first, written to `.nosedive/repos/` without its pin
+ * and noted as minted, so the pass commits it with the link or takes it back (packaged-capes). Undefined for anything else.
+ */
+function registeredRepo(given: string, bridge: Bridge, core: Cape, minted: string[]): string | undefined {
+	const reposDir = bridge.reposDir ?? join(bridge.dir, ".nosedive", "repos");
+	const registered = existsSync(reposDir) ? listKbDocs(reposDir) : [];
+	const lower = given.toLowerCase();
+	if (registered.some((doc) => doc.fm.id === lower)) return undefined;
+	const named = registered.find((doc) => doc.fm.name === given);
+	if (named) return String(named.fm.id);
+	const packaged = findPackagedRepo(core, given);
+	if (!packaged) return undefined;
+	// The pin is the running core's, read from its package at each attach, never the hero's copy, which a newer core would leave behind.
+	const doc = listKbDocs(resolve(packaged.path, "..")).find((each) => each.path === packaged.path)!;
+	doc.yaml.deleteIn(["meta", "commit"]);
+	mkdirSync(reposDir, { recursive: true });
+	const path = join(reposDir, `${packaged.id}.md`);
+	writeKbDoc(path, doc.yaml, doc.body);
+	noteMinted(path);
+	minted.push(path);
+	return packaged.id;
 }
 
 /** What a sect's option holds: a quid, or the path of a directory of the hero seeded on its own, read as the quid of its primary root. */
