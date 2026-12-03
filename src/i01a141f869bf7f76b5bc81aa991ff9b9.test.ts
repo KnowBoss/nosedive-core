@@ -7,6 +7,8 @@ import { i01a141f869bf7f76b5bc81aa991ff9b9 as configuredCapes } from "./i01a141f
 // @ts-expect-error the shared loader is plain JavaScript
 import { sourceCape } from "../scripts/source-cape.mjs";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { parseDocument } from "yaml";
+import { CORE_OWNER } from "./i01a18e2a3b4b798d98068d4778a158e6.ts";
 import { join } from "node:path";
 import { featTree } from "./i01a1901e263b7209a4b5f39a71c568b3.ts";
 import { i01a13a6aba3a763595bd67a4ee4d47bf as findRoot } from "./i01a13a6aba3a763595bd67a4ee4d47bf.ts";
@@ -125,6 +127,41 @@ test("refuses a .cape link to a doc that is no repo, and reads only the target r
 	writeFileSync(root, readFileSync(root, "utf8").replace(/\.nosedive\/repos\/[0-9a-f-]{36}\.md:\n {6}rel: \.cape/, `${kbPath(bridge, memo)}:\n      rel: .cape`));
 	assert.throws(() => configuredCapes(findBridge(bridge)!, core), new RegExp(`wears ${kbPath(bridge, memo)}, which is no repo doc`));
 	assert.deepEqual(configuredCapes({ ...at, activeRoot: undefined }, core), [], "no target, no capes");
+});
+
+test("a root whose config says capes: inherit also wears the primary root's capes, its own first; own, the default, wears only its own", async () => {
+	const bridge = await tempBridge("configured-capes-inherit");
+	await registerRepo(bridge, "greet-cape", greetCapeRepo());
+	const other = await registerRepo(bridge, "other-cape");
+	setCapes(bridge, ["greet-cape", "other-cape"]);
+	const base = "01a239c3-06dc-7333-97f7-c79ca7a59700";
+	mkdirSync(join(bridge, "shaping"));
+	writeFileSync(join(bridge, "shaping", `${base}.md`), `---\nkind: base\nid: ${base}\nname: shaping\ngist: Shaping\nscopes:\n  - ${CORE_OWNER}:\n      canonical: true\nlinks:\n  - .nosedive/repos/${other}.md:\n      rel: .cape\n      ref: v2\n---\n\n# Shaping\n`);
+	const configPath = join(bridge, ".nosedive", "config.yaml");
+	const setRoot = (entry: unknown) => {
+		const config = parseDocument(readFileSync(configPath, "utf8"));
+		const roots = (config.toJS() as { roots: unknown[] }).roots.filter((root) => !JSON.stringify(root).includes(base));
+		config.set("roots", [...roots, entry]);
+		writeFileSync(configPath, config.toString());
+	};
+	const worn = () => configuredCapes({ ...findBridge(bridge)!, activeRoot: base }, core).map(({ spec }) => spec);
+
+	setRoot({ root: `shaping/${base}.md`, capes: "inherit" });
+	assert.equal(findBridge(bridge)!.roots.find((root) => root.id === base)!.capes, "inherit");
+	assert.deepEqual(worn(), ["other-cape@v2", "greet-cape"], "its own pin of a cape the primary also wears is the one it wears");
+	assert.deepEqual(configuredCapes(findBridge(bridge)!, core).map(({ spec }) => spec), ["greet-cape", "other-cape"], "the primary wears its own as before");
+
+	setRoot({ root: `shaping/${base}.md`, capes: "own" });
+	assert.deepEqual(worn(), ["other-cape@v2"]);
+	setRoot(`shaping/${base}.md`);
+	assert.deepEqual(worn(), ["other-cape@v2"], "a root given by its path alone wears its own");
+
+	setRoot({ root: `shaping/${base}.md`, capes: "all" });
+	assert.throws(() => findBridge(bridge), /a root's capes is own or inherit, not "all"/);
+	setRoot({ root: `shaping/${base}.md`, wear: "inherit" });
+	assert.throws(() => findBridge(bridge), /takes only root and capes, not wear/);
+	setRoot({ capes: "inherit" });
+	assert.throws(() => findBridge(bridge), /a path to a doc named by its quid, not \{"capes":"inherit"\}; a root may also be \{ root: <path>, capes: own \| inherit \}/);
 });
 
 /** Seeds `capes/<name>` in a hero as a cape holding core's greet fixture, committed; returns its directory and root's quid. */
