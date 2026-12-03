@@ -52,9 +52,21 @@ export function wornCapes(bridge: Bridge): { id: string; name: string; ref: stri
 	);
 }
 
+/**
+ * The capes the target root wears, then, when its config says `capes: inherit`, the primary root's that it does not wear itself.
+ * Only these are inherited: `wornCapes` stays the root's own links, which attach and detach edit.
+ */
+function wornWithInherited(bridge: Bridge): ReturnType<typeof wornCapes> {
+	const own = wornCapes(bridge);
+	const base = bridge.roots.find((root) => root.id === bridge.activeRoot);
+	if (base?.capes !== "inherit" || !bridge.root || base.id === bridge.root) return own;
+	const inherited = wornCapes({ ...bridge, activeRoot: bridge.root }).filter((cape) => !own.some((mine) => mine.id === cape.id));
+	return [...own, ...inherited];
+}
+
 export function i01a141f869bf7f76b5bc81aa991ff9b9(bridge: Bridge, core: Cape): ConfiguredCape[] {
 	const builds = capeManifest(bridge.dir);
-	return wornCapes(bridge).map(({ id, name, ref, follow, dir }) => {
+	return wornWithInherited(bridge).map(({ id, name, ref, follow, dir }) => {
 		let repo: ConfiguredCape["repo"];
 		try {
 			repo = dir ? { id, name, remote: "", dir } : findRepoDoc(bridge, name);

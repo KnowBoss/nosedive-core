@@ -8,7 +8,8 @@ export type Bridge = {
 	/** The repo's quid: config `id`, else its first root's. */
 	id: string | undefined;
 	/** The docs its docs hang from, each in the directory holding its docs. */
-	roots: { id: string; dir: string; path: string }[];
+	/** `capes: "inherit"` on a root other than the primary also wears the primary root's capes; `own`, the default, wears only its own. */
+	roots: { id: string; dir: string; path: string; capes?: "own" | "inherit" }[];
 	/** Its primary root's directory. */
 	kbDir: string;
 	/** Its primary root's id: the root whose id is config `id`, else its first. */
