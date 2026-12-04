@@ -110,11 +110,11 @@ test("a kind's version is the last commit that changed its schema, not its prose
 	assert.notEqual(versionOf(idea()), first);
 });
 
-test("a version is published only when it is on the owner's origin trunk or a work branch a feat names for it", async () => {
+test("a version is published only when a branch on the owner's origin holds it, its trunk or any other (kind-published-on-any-branch)", async () => {
 	const dir = await heroWithIdea("find-kind-published");
 	const hero = findBridge(dir)!;
 	const idea = () => findKind("idea", findBridge(dir)!, [core])!;
-	assert.throws(() => assertPublished(idea(), hero), /the schema of kind idea is not on its owner's origin trunk or a feat's work branch: land or push it first/);
+	assert.throws(() => assertPublished(idea(), hero), /the schema of kind idea is not on any branch of its owner's origin: land or push it first/);
 	const origin = tempDir("find-kind-origin");
 	git(["init", "-q", "--bare", "-b", "main"], origin);
 	git(["remote", "add", "origin", origin], dir);
@@ -123,6 +123,8 @@ test("a version is published only when it is on the owner's origin trunk or a wo
 	ok(await run(["crud", idea().id!, "--meta", "-"], dir, "schema:\n  additionalProperties: false\n"));
 	assert.throws(() => assertPublished(idea(), hero), /land or push it first/, "the new schema is not pushed");
 	assert.notEqual(git(["rev-parse", "HEAD"], dir), git(["rev-parse", "origin/main"], dir));
+	git(["push", "-q", "origin", "HEAD:refs/heads/topic"], dir);
+	assert.equal(assertPublished(idea(), hero), versionOf(idea()), "pushed to a branch that is neither trunk nor a feat's work branch, it is published");
 });
 
 test("a build's published flag is trusted only when the owner's history is not here to ask", async () => {

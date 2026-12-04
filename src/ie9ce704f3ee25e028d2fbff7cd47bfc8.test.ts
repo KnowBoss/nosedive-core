@@ -49,7 +49,7 @@ test("a kind that is not the holding repo's own is named in a canonical scope, v
 	const loose = checkedOut(bridge, "loose");
 	const refused = await run(["--at", "workspace/loose", "crud", "idea", "fly"], bridge);
 	assert.equal(refused.code, 1);
-	assert.match(refused.err, /the schema of kind idea is not on its owner's origin trunk or a feat's work branch: land or push it first/);
+	assert.match(refused.err, /the schema of kind idea is not on any branch of its owner's origin: land or push it first/);
 	assert.equal(readdirSync(loose).filter((file) => file.endsWith(".md")).length, 0);
 
 	const origin = tempDir("crud-mint-foreign-origin");
