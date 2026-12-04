@@ -80,7 +80,7 @@ test("meta of a doc whose holder is no seeded repo goes in an entry for this rep
 	const id = "01a18e62-0000-7000-8000-0000000000e1";
 	const path = commitDoc(loose, id, "");
 	const refused = await run(["crud", id, "--meta", "-"], bridge, "owner: dan\n");
-	assert.match(refused.err, /the schema of kind idea is not on its owner's origin trunk or a feat's work branch: land or push it first/);
+	assert.match(refused.err, /the schema of kind idea is not on any branch of its owner's origin: land or push it first/);
 	assert.doesNotMatch(readFileSync(path, "utf8"), /scopes/);
 
 	const origin = tempDir("crud-meta-origin");
