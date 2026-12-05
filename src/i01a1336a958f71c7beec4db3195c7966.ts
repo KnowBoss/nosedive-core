@@ -92,6 +92,8 @@ export type GateCtx = {
 	when?: "before" | "after";
 	before?: { fm: Record<string, unknown>; body: string };
 	after?: { fm: Record<string, unknown>; body: string };
+	/** For a hook gate run by `runHookGates`: what the calling action gave it, whatever that action's sect defines (see hook-gates). */
+	extra?: unknown;
 	/**
 	 * For a pass gate: asks for `fn` to be called once the pass has committed, with each commit it made, its repo's directory and its sha.
 	 * Calls run in the order asked, once, after every repo's commit; none when the pass fails or commits nothing. A `fn` that throws
