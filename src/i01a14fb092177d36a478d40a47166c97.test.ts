@@ -17,3 +17,14 @@ test("reads a hook gate's sect, kind and when", () => {
 	assert.equal(gateUsage("after crud <quid>"), undefined);
 	assert.equal(gateUsage("during crud dive"), undefined);
 });
+
+test("reads a hook gate of any sect with its + marker, the legacy plain crud form, and nothing from a plain non-crud one", () => {
+	assert.deepEqual(gateUsage("+before x core:repo"), { sect: "x", kind: "core:repo", when: "before" });
+	assert.deepEqual(gateUsage("+after land repo"), { sect: "land", kind: "repo", when: "after" });
+	assert.deepEqual(gateUsage("+before crud dive"), { sect: "crud", kind: "dive", when: "before" });
+	assert.deepEqual(gateUsage("before crud dive"), { sect: "crud", kind: "dive", when: "before" });
+	assert.equal(gateUsage("before x dive"), undefined);
+	assert.equal(gateUsage("+during x dive"), undefined);
+	assert.equal(gateUsage("+before x <quid>"), undefined);
+	assert.equal(gateUsage("+before x"), undefined);
+});

@@ -5,8 +5,12 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { i01a133548178739398941123114401ad as usageId } from "./i01a133548178739398941123114401ad.ts";
 import { i01a1336cb234701bb0338faf5183960c as codeSection } from "./i01a1336cb234701bb0338faf5183960c.ts";
-import { changed } from "./i01a1b453a16c799bb9ce20fad1a9075b.ts";
+import { changed, HookGateError, runHookGates } from "./i01a1b453a16c799bb9ce20fad1a9075b.ts";
+import { i01a14ab1d36771eea2bc6f13bdeb0526 as editKbDocs } from "./i01a14ab1d36771eea2bc6f13bdeb0526.ts";
+import type { Cape, Ctx } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { CANONICAL, git, gitRepo, ok, registerRepo, run, setCapes, tempBridge } from "../test/harness.ts";
+// @ts-expect-error the shared loader is plain JavaScript
+import { sourceCape } from "../scripts/source-cape.mjs";
 
 const ROOT = "01a1b455-0000-7000-8000-000000000001";
 const NOTE = "01a1b455-0000-7000-8000-000000000002";
@@ -124,4 +128,86 @@ test("changed compares a dotted path of the frontmatter, a missing state having 
 	assert.equal(changed(doc("a"), doc("b"), "meta.feat"), true);
 	assert.equal(changed(undefined, doc("a"), "meta.feat"), true);
 	assert.equal(changed(undefined, doc(), "meta.feat"), false);
+});
+
+const PING = "01a1b456-0000-7000-8000-000000000001";
+const JOT = "01a1b456-0000-7000-8000-000000000002";
+const KIND_BEFORE = "01a1b456-0000-7000-8000-000000000003";
+const KIND_AFTER = "01a1b456-0000-7000-8000-000000000004";
+const DOC_BEFORE = "01a1b456-0000-7000-8000-000000000005";
+const OTHER = "01a1b456-0000-7000-8000-000000000006";
+
+/** A cape with the kind jot, linking the sect ping's gates: a before and an after of its own, and two more its docs may link. */
+function pingCapeRepo(): string {
+	const dir = gitRepo("ping-cape");
+	const gate = (id: string, name: string, text: string, code: string) => {
+		const hex = id.replace(/-/g, "");
+		const usage = { id: usageId(text, id), text };
+		const doc = { kind: "action" as const, name, gist: name, usages: [usage], top: true, text: "", body: "" };
+		return {
+			[`kb/${id}.md`]: `---\nkind: action\nid: ${id}\nname: ${name}\ngist: "${name}"\nmeta:\n  usages:\n    - "${text}"\n${CANONICAL}---\n${codeSection(`\n# ${name}\n`, doc, `i${hex}`)}`,
+			[`src/i${hex}.ts`]: `import { i${usage.id} } from "./i${usage.id}.ts";\n\nexport function i${hex}(call: any) {\n\tif (call.usage === "u${usage.id}") return i${usage.id}(call.gate);\n}\n`,
+			[`src/i${usage.id}.ts`]: `export function i${usage.id}(ctx: any) {\n${code}\n}\n`,
+			[`src/i${usage.id}.test.ts`]: `import { test } from "node:test";\n\ntest("${name}", () => {});\n`,
+		};
+	};
+	// Each gate reports itself and what it was given; a doc named by the caller's extra makes it throw.
+	const report = (name: string) => [`\tctx.out("${name} " + ctx.when + " " + ctx.doc.fm.name + " " + JSON.stringify(ctx.extra));`, `\tif (ctx.extra === "${name}") throw new Error("${name} says no");`].join("\n");
+	const files: Record<string, string> = {
+		".nosedive/config.yaml": `roots:\n  - kb/${PING}.md\n`,
+		[`kb/${PING}.md`]: `---\nkind: cape\nid: ${PING}\nname: ping-cape\n${CANONICAL}---\n`,
+		[`.nosedive/kinds/${JOT}.md`]: `---\nkind: kind\nid: ${JOT}\nname: jot\ngist: "A jot"\nmeta:\n  schema:\n    type: object\nlinks:\n  - kb/${KIND_BEFORE}.md:\n      rel: ping.gate\n  - kb/${KIND_AFTER}.md:\n      rel: ping.gate\n---\n\n# Jot\n\n## Drop when\n\nRead.\n`,
+		...gate(KIND_BEFORE, "kind-before", "+before ping jot", report("kind-before")),
+		...gate(KIND_AFTER, "kind-after", "+after ping jot", report("kind-after")),
+		...gate(DOC_BEFORE, "doc-before", "+before ping jot", report("doc-before")),
+		// Linked as ping.gate, but for another sect and kind, so never run for a jot.
+		...gate(OTHER, "other-sect", "+before pong jot", report("other-sect")),
+	};
+	for (const [file, text] of Object.entries(files)) {
+		mkdirSync(join(dir, dirname(file)), { recursive: true });
+		writeFileSync(join(dir, file), text);
+	}
+	git(["add", "-A"], dir);
+	git(["commit", "-qm", "ping cape"], dir);
+	return dir;
+}
+
+test("a hook gate of a made-up sect runs at its own when, the kind's before the doc's, each once, in link order, and a throw names the gate", async () => {
+	const bridge = await tempBridge("hook-gates");
+	const repo = await registerRepo(bridge, "ping-cape", pingCapeRepo());
+	setCapes(bridge, ["ping-cape"]);
+	ok(await run(["seed"], bridge));
+	const path = ok(await run(["crud", "ping-cape:jot", "a", "jot", "--name", "first"], bridge));
+	const id = path.replace(/^.*\/|\.md$/g, "");
+	// The doc links the gate its kind links again, a gate of its own, and one for another sect.
+	ok(await run(["crud", id, "--links", "-"], bridge, `${repo}:kb/${KIND_BEFORE}.md:\n  rel: ping.gate\n${repo}:kb/${DOC_BEFORE}.md:\n  rel: ping.gate\n${repo}:kb/${OTHER}.md:\n  rel: ping.gate\n`));
+	const status = git(["status", "--porcelain"], bridge);
+	const at = head(bridge);
+	const lines: string[] = [];
+	const cape: Cape = await sourceCape();
+	const ctx: Ctx = { cwd: bridge, capes: [cape], out: (text) => lines.push(text), err: (text) => lines.push(text), stdin: async () => "" };
+	const doc = () => editKbDocs(bridge, cape.version, [cape]).doc(id);
+	const extra = { reason: "test" };
+
+	await runHookGates("ping", "before", [doc()], ctx, extra);
+	assert.deepEqual(lines.splice(0), [`kind-before before first ${JSON.stringify(extra)}`, `doc-before before first ${JSON.stringify(extra)}`]);
+	await runHookGates("ping", "after", [doc()], ctx, extra);
+	assert.deepEqual(lines.splice(0), [`kind-after after first ${JSON.stringify(extra)}`]);
+	// Another sect finds nothing linked for it, and runs nothing.
+	await runHookGates("pong", "before", [doc()], ctx, extra);
+	assert.deepEqual(lines.splice(0), []);
+
+	// The first gate to throw ends the run and is named; the caller decides what that means.
+	await assert.rejects(runHookGates("ping", "before", [doc()], ctx, "doc-before"), (error) => {
+		assert.ok(error instanceof HookGateError);
+		assert.equal(error.gate, "doc-before");
+		assert.equal(error.reason, "doc-before says no");
+		assert.match(error.message, /ping before gate doc-before threw: doc-before says no/);
+		return true;
+	});
+	assert.equal(lines.splice(0).length, 2, "the kind's gate ran before the doc's threw");
+	await assert.rejects(runHookGates("ping", "after", [doc()], ctx, "kind-after"), /ping after gate kind-after threw: kind-after says no/);
+	// A hook gate edits nothing.
+	assert.equal(git(["status", "--porcelain"], bridge), status);
+	assert.equal(head(bridge), at);
 });

@@ -9,6 +9,7 @@ import { i01a133547f5f7c45a3fb2ac0e3a7678e as scaffoldCape } from "./i01a133547f
 
 const HELLO = "01a14fba-1f85-72f5-8685-94c90e206721";
 const READY = "01a14fba-1f86-7d2a-9f27-269a3819ca27";
+const PING = "01a1b456-0000-7000-8000-0000000000a1";
 const LATER = "01a14fec-1d7e-77ca-8f8a-d55300d0f7b2";
 const implOf = (id: string, usage: string) => join("src", `i${usageId(usage, id)}.ts`);
 
@@ -19,9 +20,14 @@ async function helloBase(label: string): Promise<string> {
 		writeFileSync(join(kbOf(bridge), `${id}.md`), `---\nkind: action\nid: ${id}\nname: ${name}\ngist: "${gist}"\nmeta:\n  usages:\n    - ${usage}\n${CANONICAL}---\n`);
 	doc(HELLO, "hello", "Says hello", "hello <who>");
 	doc(READY, "ready-memo", "A memo is ready", "pass --ready <core:memo>");
+	doc(PING, "ping-hook", "Runs before a ping", "+before ping core:memo");
 	scaffoldCape(bridge);
 	hello(bridge, "hello");
 	writeFileSync(join(bridge, implOf(READY, "pass --ready <core:memo>")), `export async function i${usageId("pass --ready <core:memo>", READY)}(ctx: any) {\n\tctx.out(\`\${ctx.doc.fm.name} is ready\`);\n}\n`);
+	writeFileSync(join(bridge, implOf(PING, "+before ping core:memo")), `export async function i${usageId("+before ping core:memo", PING)}(ctx: any) {
+	ctx.out(ctx.when);
+}
+`);
 	return bridge;
 }
 
@@ -54,6 +60,7 @@ test("passes a doc through the base's own gates, which are no commands", async (
 	ok(await run(["crud", memo, "--links", "-"], bridge, `${kbPath(bridge, READY)}:\n  rel: ready.gate\n`));
 	assert.match(ok(await run(["pass", "--ready", memo], bridge)), /^a-memo-\w{6} is ready\ngate ready-memo: passed$/);
 	assert.match((await run(["ready-memo"], bridge)).err, /ready-memo is a gate: `nosedive pass --ready <core:memo>`/);
+	assert.match((await run(["ping-hook"], bridge)).err, /ping-hook is a gate: `nosedive \+before ping core:memo`/);
 });
 
 test("refuses a base whose code does not check out, and builds nothing for one without code", async () => {
