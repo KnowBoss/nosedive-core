@@ -4,7 +4,6 @@ import type { Bridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import type { Cape } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { kindVersion, onTrunk, schemaDigest } from "./i01a1335487e477549d84a6fc2c901bf6.ts";
 import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
-import { i01a13354850c7ba3ba5b8ac41a7b6b11 as listKbDocs } from "./i01a13354850c7ba3ba5b8ac41a7b6b11.ts";
 import { i01a18e2a3b4b798d98068d4778a158e6 as docKind, type DocKind } from "./i01a18e2a3b4b798d98068d4778a158e6.ts";
 import { i01a18e40518e7f15a2066909dca2be43 as listKinds } from "./i01a18e40518e7f15a2066909dca2be43.ts";
 
@@ -114,11 +113,15 @@ function hasHistory(dir: string | undefined): dir is string {
 	return top.status === 0 && top.stdout.trim() === "";
 }
 
-/** Refuses a kind whose schema commit is on neither its owner's origin trunk nor a work branch a feat names for that owner; returns the commit. */
-export function assertPublished(kind: KindMeta, hero: Pick<Bridge, "roots">): string {
+/**
+ * Refuses a kind whose schema commit no branch on its owner's origin holds, as its history knows origin's branches; returns the
+ * commit. Any pushed branch will do (kind-published-on-any-branch): a pin only needs a commit others can fetch, and one a squash
+ * later orphans is re-pinned by its schema's digest.
+ */
+export function assertPublished(kind: KindMeta, _hero: Pick<Bridge, "roots">): string {
 	const version = versionOf(kind);
 	const where = kind.repoDir;
-	const refuse = () => new Error(`the schema of kind ${kind.name} is not on its owner's origin trunk or a feat's work branch: land or push it first`);
+	const refuse = () => new Error(`the schema of kind ${kind.name} is not on any branch of its owner's origin: land or push it first`);
 	if (!version) throw refuse();
 	// A build's word is for a hero that has no history to ask; with it, the history decides.
 	if (!hasHistory(where)) {
@@ -126,15 +129,7 @@ export function assertPublished(kind: KindMeta, hero: Pick<Bridge, "roots">): st
 		throw refuse();
 	}
 	if (onTrunk(where, version)) return version;
-	// A feat's scope names the work branch of each repo it works in, by that repo's doc.
-	for (const root of hero.roots) {
-		for (const doc of listKbDocs(root.dir)) {
-			const scopes = Array.isArray(doc.fm.scopes) ? (doc.fm.scopes as Record<string, { "work-branch"?: unknown } | null>[]) : [];
-			for (const scope of scopes) {
-				const branch = kind.repoDocId ? scope?.[kind.repoDocId]?.["work-branch"] : undefined;
-				if (typeof branch === "string" && spawnSync("git", ["merge-base", "--is-ancestor", version, `refs/remotes/origin/${branch}`], { cwd: where }).status === 0) return version;
-			}
-		}
-	}
+	const branches = spawnSync("git", ["for-each-ref", "--count=1", "--contains", version, "--format=%(refname)", "refs/remotes/origin/"], { cwd: where, encoding: "utf8" });
+	if (branches.status === 0 && branches.stdout.trim() !== "") return version;
 	throw refuse();
 }
