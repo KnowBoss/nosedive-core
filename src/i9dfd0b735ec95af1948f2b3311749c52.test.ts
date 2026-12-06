@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { i9dfd0b735ec95af1948f2b3311749c52 as dock } from "./i9dfd0b735ec95af1948f2b3311749c52.ts";
@@ -129,6 +129,20 @@ test("fast-forwards a hero dock already there, and refuses any other directory t
 	assert.equal(existsSync(join(at("plain"), ".git")), false);
 });
 
+test("a failed worktree add does not claim the dock branch for a repo doc sharing an origin", async () => {
+	const { hero, heroId, ids, origins, ctx, at, cache } = dockHero();
+	const other = await registerRepo(hero, "other", origins.docked);
+	await dock(ids.docked, "main", ctx);
+	const dir = at("docked");
+	const shared = cache(ids.docked);
+	bareGit(["worktree", "lock", dir], shared);
+	rmSync(dir, { recursive: true, force: true });
+	await assert.rejects(dock(ids.docked, undefined, ctx), /cannot check docked out/);
+	assert.doesNotMatch(bareGit(["config", "--local", "--list"], shared), new RegExp(`branch\\.${heroId}/dock\\.|remote\\.nosedive-dock-${heroId}\\.`));
+	await dock(other, undefined, ctx);
+	assert.equal(git(["config", `branch.${heroId}/dock.nosediveRepo`], join(dirname(dir), other)), other);
+});
+
 test("docks to the same place from any branch of the docking hero, leaving the hero untouched", async () => {
 	const { hero, heroId, ids, ctx, at } = dockHero();
 	await dock(ids.docked, undefined, ctx);
@@ -194,6 +208,27 @@ test("another worktree can only discover its hero's existing docks", async () =>
 	assert.match(existing.err, /was not fast-forwarded from this worktree/);
 	assert.equal(head(at("docked")), before);
 	assert.equal(git(["rev-parse", "origin/main"], at("docked")), before);
+});
+
+test("another worktree discovers an ID dock whose origin is relative to the main checkout", async () => {
+	const { hero, heroId, user, origins, ctx } = dockHero();
+	const id = await registerRepo(hero, "relative", relative(hero, origins.docked).replace(/\\/g, "/"));
+	commitAll(hero, {});
+	const secondary = join(tempDir("dock-relative"), "checkout");
+	git(["worktree", "add", "-q", "--detach", secondary], hero);
+	await dock(id, undefined, ctx);
+	const dir = join(user, "docks", heroId, id);
+	const before = head(dir);
+	commitAll(origins.docked, { "remote.md": "new\n" });
+	const existing = await run(["dock", id], secondary);
+	assert.equal(existing.code, 0, existing.err);
+	assert.equal(existing.out, dir);
+	assert.match(existing.err, /was not fast-forwarded from this worktree/);
+	assert.equal(git(["rev-parse", "origin/main"], dir), before);
+	git(["config", "remote.origin.url", origins.plain], dir);
+	const tampered = await run(["dock", id], secondary);
+	assert.notEqual(tampered.code, 0);
+	assert.match(tampered.err, /cannot dock relative from/);
 });
 
 test("keeps an existing name-based dock and updates its push target", async () => {

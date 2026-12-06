@@ -37,8 +37,11 @@ export async function i9dfd0b735ec95af1948f2b3311749c52(ref: string, head: strin
 	const wanted = found.repo ? [{ doc: found.repo, workBranch: undefined }] : scoped(found.feat!, repos);
 	const ats = wanted.map(({ doc }) => dockPath(hero, doc));
 	if (!mayDock(hero)) {
+		const main = mainCheckout(hero);
 		for (const [i, at] of ats.entries()) {
-			if (!isRepoDock(hero, wanted[i]!.doc, at)) throw new Error(`cannot dock ${wanted[i]!.doc.fm.name} from ${hero.dir}: use the hero's main checkout or an official dock`);
+			const { doc } = wanted[i]!;
+			const owner = at === idDockPath(hero, doc) ? main : hero;
+			if (!isRepoDock(owner, doc, at)) throw new Error(`cannot dock ${doc.fm.name} from ${hero.dir}: use the hero's main checkout or an official dock`);
 		}
 		for (const at of ats) {
 			ctx.out(at);
@@ -65,12 +68,16 @@ export function reposOf(hero: Bridge): RepoDoc[] {
 	return hero.reposDir && existsSync(hero.reposDir) ? listKbDocs(hero.reposDir) : [];
 }
 
-/** The ID path for new docks, with a compatibility lookup for existing name-based docks. */
-export function dockPath(hero: Bridge, doc: RepoDoc): string {
+function idDockPath(hero: Bridge, doc: RepoDoc): string {
 	const dockerId = String(hero.id);
 	const repoId = String(doc.fm.id);
 	if (!QUID.test(dockerId) || !QUID.test(repoId)) throw new Error("dock paths require a hero ID and a repo doc ID");
-	const at = join(userDir(), "docks", dockerId.toLowerCase(), repoId.toLowerCase());
+	return join(userDir(), "docks", dockerId.toLowerCase(), repoId.toLowerCase());
+}
+
+/** The ID path for new docks, with a compatibility lookup for existing name-based docks. */
+export function dockPath(hero: Bridge, doc: RepoDoc): string {
+	const at = idDockPath(hero, doc);
 	if (existsSync(at)) return at;
 	const primary = hero.roots.find((root) => root.id === hero.root);
 	const docker = primary && findKbDoc(primary.dir, primary.id)?.fm.name;
@@ -84,6 +91,13 @@ export function dockPath(hero: Bridge, doc: RepoDoc): string {
 	}
 	const legacy = join(userDir(), "docks", docker, repo);
 	return isRepoDock(hero, doc, legacy) ? legacy : at;
+}
+
+/** Git lists the main checkout first. A relative origin for its dock is relative to that checkout. */
+function mainCheckout(hero: Bridge): Bridge {
+	const listed = git(hero.dir, "worktree", "list", "--porcelain", "-z");
+	const [path, state] = listed.text.split("\0", 2);
+	return listed.ok && path?.startsWith("worktree ") && state?.startsWith("HEAD ") ? { ...hero, dir: path.slice(9) } : hero;
 }
 
 /** A registered checkout of the expected cache, including caches still stored under the old repo ID. */
@@ -249,7 +263,6 @@ function place({ name, repoId, at, cache, trunk, branch, shown, commit, note }: 
 			const start = cacheGit(cache, "show-ref", "--verify", "--quiet", published).ok ? published : tip;
 			must(cacheGit(cache, "branch", "-q", "--no-track", branch, start), `cannot make ${branch}`);
 		}
-		configureDockBranch(cache, branch, repoId, trunk);
 		if (there) {
 			// A detached dock, left read-only from before it could be writable, goes onto the branch first; refusal has checked that loses nothing.
 			if (!git(at, "symbolic-ref", "-q", "HEAD").ok) {
@@ -258,6 +271,7 @@ function place({ name, repoId, at, cache, trunk, branch, shown, commit, note }: 
 		} else {
 			add(cache, at, name, [at, branch]);
 		}
+		configureDockBranch(cache, branch, repoId, trunk);
 		const ff = git(at, "merge", "-q", "--ff-only", tip);
 		if (!ff.ok) ctx.err(`dock: ${at} cannot be fast-forwarded to origin/${trunk}, so it was left as it is: ${ff.text}`);
 		ctx.out(`${at}: on ${branch} at ${short(at)}\nnosedive seed there builds its capes`);
