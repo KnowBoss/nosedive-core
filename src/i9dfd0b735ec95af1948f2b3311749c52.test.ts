@@ -132,15 +132,23 @@ test("fast-forwards a hero dock already there, and refuses any other directory t
 test("a failed worktree add does not claim the dock branch for a repo doc sharing an origin", async () => {
 	const { hero, heroId, ids, origins, ctx, at, cache } = dockHero();
 	const other = await registerRepo(hero, "other", origins.docked);
+	const otherDoc = join(hero, ".nosedive", "repos", `${other}.md`);
+	writeFileSync(otherDoc, readFileSync(otherDoc, "utf8").replace("meta:\n", "meta:\n  trunk: stable\n"));
+	git(["branch", "stable"], origins.docked);
+	commitAll(origins.docked, { "main-only.md": "newer than stable\n" });
 	await dock(ids.docked, "main", ctx);
 	const dir = at("docked");
 	const shared = cache(ids.docked);
 	bareGit(["worktree", "lock", dir], shared);
 	rmSync(dir, { recursive: true, force: true });
 	await assert.rejects(dock(ids.docked, undefined, ctx), /cannot check docked out/);
+	assert.equal(bareGit(["for-each-ref", "--format=%(refname)", `refs/heads/${heroId}/dock`], shared), "");
 	assert.doesNotMatch(bareGit(["config", "--local", "--list"], shared), new RegExp(`branch\\.${heroId}/dock\\.|remote\\.nosedive-dock-${heroId}\\.`));
 	await dock(other, undefined, ctx);
-	assert.equal(git(["config", `branch.${heroId}/dock.nosediveRepo`], join(dirname(dir), other)), other);
+	const otherDock = join(dirname(dir), other);
+	assert.equal(head(otherDock), git(["rev-parse", "stable"], origins.docked));
+	assert.equal(git(["rev-parse", "--abbrev-ref", "@{upstream}"], otherDock), "origin/stable");
+	assert.equal(git(["config", `branch.${heroId}/dock.nosediveRepo`], otherDock), other);
 });
 
 test("docks to the same place from any branch of the docking hero, leaving the hero untouched", async () => {
@@ -229,6 +237,42 @@ test("another worktree discovers an ID dock whose origin is relative to the main
 	const tampered = await run(["dock", id], secondary);
 	assert.notEqual(tampered.code, 0);
 	assert.match(tampered.err, /cannot dock relative from/);
+});
+
+test("a sibling discovers a nested relative-origin dock only through its official writable checkout", async () => {
+	const { hero, ids, origins, ctx, at, user, dockedId, heroId } = dockHero();
+	const parentId = "abCDef12-3456-7890-abcd-1234567890ef";
+	const official = join(user, "docks", parentId.toLowerCase(), ids.docked);
+	const rel = relative(official, origins.plain);
+	const id = await registerRepo(origins.docked, "nested", rel.replace(/\\/g, "/"));
+	commitAll(origins.docked, {});
+	await dock(ids.docked, undefined, ctx);
+	// Another official checkout shares the cache, but its local config is temporarily invalid.
+	writeFileSync(join(at("docked"), ".nosedive/config.yaml"), "roots: [");
+	const config = join(hero, ".nosedive/config.yaml");
+	writeFileSync(config, readFileSync(config, "utf8").replace(`id: ${heroId}`, `id: ${parentId}`));
+	await dock(ids.docked, undefined, ctx);
+	const branch = `${parentId}/dock`;
+	assert.equal(git(["symbolic-ref", "--short", "HEAD"], official), branch);
+	assert.equal(git(["config", `remote.nosedive-dock-${parentId}.push`], official), `refs/heads/${branch}:refs/heads/nosedive/${branch}`);
+	git(["config", `branch.${branch}.nosediveRepo`, ids.docked.toUpperCase()], official);
+	const sibling = join(tempDir("dock-sibling"), "a", "b", "c", "d", "checkout");
+	assert.notEqual(join(sibling, rel), origins.plain);
+	git(["worktree", "add", "-q", "--detach", sibling], official);
+	const siblingConfig = join(sibling, ".nosedive/config.yaml");
+	writeFileSync(siblingConfig, readFileSync(siblingConfig, "utf8").replace(`id: ${dockedId}`, `id: ${dockedId.toUpperCase()}`));
+	await dock(id, undefined, { ...ctx, cwd: official });
+	const nested = join(user, "docks", dockedId, id);
+	const before = head(nested);
+	commitAll(origins.plain, { "later.md": "later\n" });
+	const existing = await run(["dock", id], sibling);
+	assert.equal(existing.code, 0, existing.err);
+	assert.equal(existing.out, nested);
+	assert.match(existing.err, /was not fast-forwarded/);
+	assert.equal(head(nested), before);
+	assert.equal(git(["rev-parse", "origin/main"], nested), before);
+	git(["config", "--unset", `branch.${branch}.nosediveRepo`], official);
+	await assert.rejects(dock(id, undefined, { ...ctx, cwd: sibling }), /cannot dock nested from/);
 });
 
 test("keeps an existing name-based dock and updates its push target", async () => {

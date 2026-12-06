@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep, posix } from "node:p
 import { parse } from "yaml";
 import type { Ctx } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge, type Bridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
+import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
 import { i01a13354850c7ba3ba5b8ac41a7b6b11 as listKbDocs } from "./i01a13354850c7ba3ba5b8ac41a7b6b11.ts";
 import { i01a13354845c7253a55b60bba87285d8 as findKbDoc } from "./i01a13354845c7253a55b60bba87285d8.ts";
 import { i01a138b2b8ee703cab227b010f588b6a as locateKbDoc } from "./i01a138b2b8ee703cab227b010f588b6a.ts";
@@ -37,11 +38,12 @@ export async function i9dfd0b735ec95af1948f2b3311749c52(ref: string, head: strin
 	const wanted = found.repo ? [{ doc: found.repo, workBranch: undefined }] : scoped(found.feat!, repos);
 	const ats = wanted.map(({ doc }) => dockPath(hero, doc));
 	if (!mayDock(hero)) {
-		const main = mainCheckout(hero);
+		let owners: Bridge[] | undefined;
 		for (const [i, at] of ats.entries()) {
 			const { doc } = wanted[i]!;
-			const owner = at === idDockPath(hero, doc) ? main : hero;
-			if (!isRepoDock(owner, doc, at)) throw new Error(`cannot dock ${doc.fm.name} from ${hero.dir}: use the hero's main checkout or an official dock`);
+			const relativeIdDock = existsSync(at) && at === idDockPath(hero, doc) && !origin(undefined, doc);
+			const verified = relativeIdDock ? (owners ??= originBases(hero)).some((owner) => isRepoDock(owner, doc, at)) : isRepoDock(hero, doc, at);
+			if (!verified) throw new Error(`cannot dock ${doc.fm.name} from ${hero.dir}: use the hero's main checkout or an official dock`);
 		}
 		for (const at of ats) {
 			ctx.out(at);
@@ -93,11 +95,28 @@ export function dockPath(hero: Bridge, doc: RepoDoc): string {
 	return isRepoDock(hero, doc, legacy) ? legacy : at;
 }
 
-/** Git lists the main checkout first. A relative origin for its dock is relative to that checkout. */
-function mainCheckout(hero: Bridge): Bridge {
+/** Only checkouts that could have placed an ID dock supply a base for its relative origin. */
+function originBases(hero: Bridge): Bridge[] {
 	const listed = git(hero.dir, "worktree", "list", "--porcelain", "-z");
-	const [path, state] = listed.text.split("\0", 2);
-	return listed.ok && path?.startsWith("worktree ") && state?.startsWith("HEAD ") ? { ...hero, dir: path.slice(9) } : hero;
+	const common = git(hero.dir, "rev-parse", "--path-format=absolute", "--git-common-dir");
+	if (!listed.ok || !common.ok) return [];
+	return listed.text.split("\0\0").flatMap((record, index) => {
+		const [path, state] = record.split("\0", 2);
+		if (!path?.startsWith("worktree ") || !state?.startsWith("HEAD ")) return [];
+		const dir = path.slice(9);
+		if (!existsSync(dir)) return [];
+		if (index !== 0 && !mayDock({ ...hero, dir }, true)) return [];
+		const actual = git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir");
+		if (!actual.ok || !same(actual.text, common.text)) return [];
+		let owner: Bridge | undefined;
+		try {
+			owner = readRepoConfig(dir);
+		} catch {
+			// A broken config in another checkout says nothing about the remaining candidates.
+			return [];
+		}
+		return owner?.id && owner.id.toLowerCase() === hero.id?.toLowerCase() ? [owner] : [];
+	});
 }
 
 /** A registered checkout of the expected cache, including caches still stored under the old repo ID. */
@@ -118,13 +137,13 @@ function registeredWorktree(cache: string, at: string): boolean {
 }
 
 /** A hero can act from its own main checkout or an official writable dock of that hero. */
-function mayDock(hero: Bridge): boolean {
+function mayDock(hero: Bridge, idDockOnly = false): boolean {
 	const { dir } = hero;
 	const top = git(dir, "rev-parse", "--show-toplevel");
 	const gitDir = git(dir, "rev-parse", "--absolute-git-dir");
 	const common = git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir");
 	if (!top.ok || !same(top.text, dir) || !gitDir.ok || !common.ok) return false;
-	if (same(gitDir.text, common.text)) return true;
+	if (same(gitDir.text, common.text)) return !idDockOnly;
 
 	const docks = resolve(userDir(), "docks");
 	if (!existsSync(docks)) return false;
@@ -136,8 +155,8 @@ function mayDock(hero: Bridge): boolean {
 	if (!match || !QUID.test(match[1]!)) return false;
 	const repoId = cacheGit(common.text, "config", "--get", `branch.${branch}.nosediveRepo`).text;
 	if (QUID.test(docker) && QUID.test(repo)) {
-		if (docker !== match[1] || repo !== repoId) return false;
-	} else if (QUID.test(docker) || QUID.test(repo)) {
+		if (docker.toLowerCase() !== match[1]!.toLowerCase() || repo.toLowerCase() !== repoId.toLowerCase()) return false;
+	} else if (idDockOnly || QUID.test(docker) || QUID.test(repo)) {
 		return false;
 	}
 	const remote = cacheGit(common.text, "config", "--get", "remote.origin.url");
@@ -261,9 +280,10 @@ function place({ name, repoId, at, cache, trunk, branch, shown, commit, note }: 
 		const published = `refs/remotes/origin/nosedive/${branch}`;
 		if (!cacheGit(cache, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`).ok) {
 			const start = cacheGit(cache, "show-ref", "--verify", "--quiet", published).ok ? published : tip;
-			must(cacheGit(cache, "branch", "-q", "--no-track", branch, start), `cannot make ${branch}`);
-		}
-		if (there) {
+			// A failed worktree add must not reserve this branch at one repo doc's starting tip.
+			if (!there) add(cache, at, name, ["--detach", at, start]);
+			must(git(at, "checkout", "-q", "--no-track", "-b", branch, there ? start : "HEAD"), `cannot move ${at} onto ${branch}`);
+		} else if (there) {
 			// A detached dock, left read-only from before it could be writable, goes onto the branch first; refusal has checked that loses nothing.
 			if (!git(at, "symbolic-ref", "-q", "HEAD").ok) {
 				must(git(at, "checkout", "-q", branch), `cannot move ${at} onto ${branch}`);

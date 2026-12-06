@@ -169,11 +169,13 @@ function trunkOf(doc: RepoDoc, cache: string): string {
 }
 
 /** The repo's origin, a path in it resolved against the bridge. */
-export function origin(bridge: Bridge, doc: RepoDoc): string {
+export function origin(bridge: Bridge, doc: RepoDoc): string;
+export function origin(bridge: Bridge | undefined, doc: RepoDoc): string | undefined;
+export function origin(bridge: Bridge | undefined, doc: RepoDoc): string | undefined {
 	const remotes = ((doc.fm.meta as { remotes?: Record<string, unknown> } | undefined)?.remotes ?? {}) as Record<string, unknown>;
 	const url = remotes.origin;
 	if (typeof url !== "string" || !url) throw new Error(`${String(doc.fm.name)} has no meta.remotes.origin to fetch from`);
-	return URL_SHAPED.test(url) || isAbsolute(url) ? url : resolve(bridge.dir, url);
+	return URL_SHAPED.test(url) || isAbsolute(url) ? url : bridge && resolve(bridge.dir, url);
 }
 
 function git(cwd: string, ...args: string[]): { ok: boolean; text: string } {
