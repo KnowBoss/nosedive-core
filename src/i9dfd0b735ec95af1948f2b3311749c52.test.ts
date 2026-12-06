@@ -240,7 +240,9 @@ test("a dock keeps origin's explicit push URL even when pushInsteadOf matches it
 });
 
 test("a dock mirrors ordered raw URL lists and drops stale explicit push URLs on reconfiguration", async () => {
-	const { heroId, ids, ctx, at } = dockHero();
+	const { hero, heroId, ids, ctx, at } = dockHero();
+	const secondary = join(tempDir("dock-multi-url"), "checkout");
+	git(["worktree", "add", "-q", "--detach", secondary], hero);
 	await dock(ids.docked, undefined, ctx);
 	const dir = at("docked");
 	const remote = `nosedive-dock-${heroId}`;
@@ -254,6 +256,10 @@ test("a dock mirrors ordered raw URL lists and drops stale explicit push URLs on
 	assert.equal(git(["config", "--get-all", `remote.${remote}.url`], dir), `${origin}\nfixture:alternate`);
 	assert.equal(git(["config", "--get-all", `remote.${remote}.pushurl`], dir), "fixture:one\nfixture:two");
 	assert.equal(git(["remote", "get-url", "--push", "--all", remote], dir), "once:one\nonce:two");
+	const discovery = await run(["dock", ids.docked], secondary);
+	assert.equal(discovery.code, 0, discovery.err);
+	assert.equal(discovery.out, dir);
+	assert.match(discovery.err, /was not fast-forwarded/);
 
 	git(["config", "--unset-all", "remote.origin.pushurl"], dir);
 	git(["config", "--unset-all", "remote.origin.url", "^fixture:"], dir);
@@ -273,6 +279,7 @@ test("an official dock can dock its own data repo", async () => {
 	});
 	commitAll(origins.docked, {});
 	await dock(ids.docked, undefined, ctx);
+	git(["config", "--add", "remote.origin.url", "fixture:alternate"], at("docked"));
 	const dev = fileURLToPath(new URL("../scripts/dev.mjs", import.meta.url));
 	const result = spawnSync(process.execPath, [dev, "dock", "data"], {
 		cwd: hero, env: { ...process.env, NOSEDIVE_HERO: at("docked") }, encoding: "utf8",

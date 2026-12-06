@@ -126,9 +126,15 @@ function isRepoDock(hero: Bridge, doc: RepoDoc, at: string): boolean {
 	if (!common.ok) return false;
 	const expected = cachePath(origin(hero, doc));
 	const legacy = join(userDir(), "cache", `${doc.fm.id}.git`);
-	const cachedOrigin = cacheGit(common.text, "config", "--get", "remote.origin.url");
-	return cachedOrigin.ok && same(cachePath(cachedOrigin.text), expected)
+	const cachedOrigin = cacheOrigin(common.text);
+	return cachedOrigin !== undefined && same(cachePath(cachedOrigin), expected)
 		&& (same(common.text, expected) || same(common.text, legacy)) && registeredWorktree(common.text, at);
+}
+
+/** Git fetches from the first configured URL when a remote has multiple URLs. */
+function cacheOrigin(cache: string): string | undefined {
+	const configured = cacheGit(cache, "config", "--null", "--get-all", "remote.origin.url");
+	return configured.ok ? configured.stdout.split("\0", 1)[0] : undefined;
 }
 
 function registeredWorktree(cache: string, at: string): boolean {
@@ -159,10 +165,10 @@ function mayDock(hero: Bridge, idDockOnly = false): boolean {
 	} else if (idDockOnly || QUID.test(docker) || QUID.test(repo)) {
 		return false;
 	}
-	const remote = cacheGit(common.text, "config", "--get", "remote.origin.url");
+	const remote = cacheOrigin(common.text);
 	const cacheHome = resolve(userDir(), "cache");
 	const legacyCache = same(dirname(common.text), cacheHome) && QUID.test(posix.basename(common.text.replace(/\\/g, "/"), ".git"));
-	return remote.ok && (same(common.text, cachePath(remote.text)) || legacyCache) && registeredWorktree(common.text, dir);
+	return remote !== undefined && (same(common.text, cachePath(remote)) || legacyCache) && registeredWorktree(common.text, dir);
 }
 
 /** Docks a repo read-only at `commit` as dock does, but reports to stderr, for a caller whose stdout is something else. */
