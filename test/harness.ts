@@ -47,8 +47,8 @@ export function tempDir(label: string): string {
 // Repo caches are the user's; a test's go in a user dir of its own.
 process.env.NOSEDIVE_USER_DIR = tempDir("user");
 
-// Seed's pre-push shim calls `npx nosedive pre-push.hook`, whose gate is a no-op for now; a stub npx keeps every test push from
-// spawning a real one, which is slow and, unpublished or offline, can fail.
+// A stub npx keeps a shim pinned to a published core from fetching it during test pushes.
+// A shim pinned to the source launcher still runs the actual gate.
 /** The PATH the tests were started with, before the stub npx: the real npx is on it. */
 export const realPath = process.env.PATH ?? "";
 {

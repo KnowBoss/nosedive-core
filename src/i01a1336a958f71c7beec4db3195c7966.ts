@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { basename, isAbsolute, relative, resolve } from "node:path";
 import { i01a1335480147d0686528aee80f8ee34 as namespacedUuid } from "./i01a1335480147d0686528aee80f8ee34.ts";
@@ -109,8 +110,11 @@ export type GateCtx = {
 export async function i01a1336a958f71c7beec4db3195c7966(argv: string[], ctx: Ctx): Promise<number> {
 	const base = process.env.NOSEDIVE_AT;
 	try {
-		// Legacy nosedive's pre-push hook still calls this in old clones; it is a silent no-op, left out of help. @see kb/01a1d65f-d8bf-7cc7-ad56-4398d3a06697.md
-		if (argv[0] === "pre-push.hook") return 0;
+		// Git invokes this before hero lookup, including from linked worktrees.
+		if (argv[0] === "pre-push.hook") {
+			await checkPushSubjects(argv[1], ctx);
+			return 0;
+		}
 		// A workspace checkout is never a hero, so nothing acts on one by running inside it.
 		const inside = process.env.NOSEDIVE_HERO ? undefined : insideWorkspace(ctx.cwd);
 		// A September hero is for September nosedive: every command line, help included, is refused before anything else runs, in the hero the rest would act through.
@@ -187,10 +191,10 @@ export async function i01a1336a958f71c7beec4db3195c7966(argv: string[], ctx: Ctx
 	}
 }
 
-/** The ctx of a real command line: this process's stdio, in the repo NOSEDIVE_HERO names or else its cwd. */
+/** The ctx of a real command line. Git's hook always acts on the checkout Git ran it in. */
 export function consoleCtx(capes: Cape[]): Ctx {
 	return {
-		cwd: process.env.NOSEDIVE_HERO ? resolve(process.env.NOSEDIVE_HERO) : process.cwd(),
+		cwd: process.env.NOSEDIVE_HERO && process.argv[2] !== "pre-push.hook" ? resolve(process.env.NOSEDIVE_HERO) : process.cwd(),
 		capes,
 		out: (text) => process.stdout.write(`${text}\n`),
 		err: (text) => process.stderr.write(`${text}\n`),
@@ -200,6 +204,36 @@ export function consoleCtx(capes: Cape[]): Ctx {
 			return text;
 		},
 	};
+}
+
+/** Reject temporary CRUD subjects in the commit range of each update Git passes on stdin. */
+async function checkPushSubjects(remote: string | undefined, ctx: Ctx): Promise<void> {
+	const git = (...args: string[]) => spawnSync("git", args, { cwd: ctx.cwd, encoding: "utf8" });
+	for (const line of (await ctx.stdin()).split(/\r?\n/)) {
+		if (!line.trim()) continue;
+		const update = /^\S+ ([0-9a-f]+) (\S+) ([0-9a-f]+)$/.exec(line);
+		if (!update) throw new Error("invalid ref update from Git's pre-push hook");
+		const localOid = update[1]!;
+		const remoteRef = update[2]!;
+		const remoteOid = update[3]!;
+		if (/^0+$/.test(localOid)) continue;
+		const localTip = git("rev-parse", "--verify", "--quiet", `${localOid}^{commit}`);
+		if (localTip.status !== 0) {
+			// A tag can point to a tree or blob, which introduces no commits.
+			if (git("cat-file", "-t", `${localOid}^{}`).status === 0) continue;
+			throw new Error(`cannot inspect ${localOid} for push to ${remoteRef}`);
+		}
+		const remoteTip = git("rev-parse", "--verify", "--quiet", `${remoteOid}^{commit}`);
+		const base = remoteTip.status === 0
+			? [`^${remoteTip.stdout.trim()}`]
+			: remote ? ["--not", `--remotes=${remote}`] : [];
+		const log = git("log", "--no-show-signature", "--no-notes", "--format=%h %s", "--grep=^crud:", localTip.stdout.trim(), ...base, "--");
+		if (log.status !== 0) throw new Error(`cannot inspect commits for push to ${remoteRef}: ${log.stderr?.trim() || log.error?.message || "git log failed"}`);
+		const blocked = log.stdout.split(/\r?\n/).filter((commit) => /^[0-9a-f]+ crud:/.test(commit));
+		if (blocked.length) {
+			throw new Error(`push to ${remoteRef} blocked by crud: commit subjects:\n${blocked.join("\n")}\nRewrite them as feat(<name>): <commit-gist> before pushing.`);
+		}
+	}
 }
 
 function findAction(capes: Cape[], name: string) {

@@ -14,7 +14,10 @@ const idOf = (path: string) => path.replace(/^.*\/|\.md$/g, "");
 
 test("drops docs across the bridge and workspace repos, one commit per repo", async () => {
 	const bridge = await tempBridge("drop-kb-docs");
+	const seeded = git(["rev-parse", "HEAD"], bridge);
 	await declareKinds(bridge, "goal");
+	git(["reset", "--soft", seeded], bridge);
+	git(["commit", "-qm", "feat(goal): declare kind"], bridge);
 	const repo = checkedOut(bridge, "other");
 	// The checkout is no seeded repo, so the doc names the hero's kind, which must be published.
 	const origin = tempDir("drop-kb-docs-origin");

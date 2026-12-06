@@ -107,6 +107,7 @@ test("records each kind's version, the last commit that changed its schema and n
 	const dir = gitRepo("describe-version");
 	ok(await run(["seed"], dir));
 	ok(await run(["crud", "core:kind", "An", "idea", "--name", "idea", "--meta", "-"], dir, "schema:\n  type: object\n  additionalProperties: true\n"));
+	git(["commit", "--amend", "-qm", "feat(idea): define schema"], dir);
 	const versionOfIdea = () => (describeCapeSource(dir, false, true).kinds.idea as { version?: string }).version;
 	const created = git(["rev-parse", "HEAD"], dir);
 	assert.equal(versionOfIdea(), created);

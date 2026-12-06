@@ -86,6 +86,7 @@ test("meta of a doc whose holder is no seeded repo goes in an entry for this rep
 	const origin = tempDir("crud-meta-origin");
 	git(["init", "-q", "--bare", "-b", "main"], origin);
 	git(["remote", "add", "origin", origin], bridge);
+	git(["commit", "--amend", "-qm", "feat(idea): define schema"], bridge);
 	git(["push", "-q", "origin", "main"], bridge);
 	const hero = findBridge(bridge)!;
 	const kind = findKind("idea", hero, [core])!;
