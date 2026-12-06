@@ -10,7 +10,7 @@ import { i01a13354845c7253a55b60bba87285d8 as findKbDoc } from "./i01a13354845c7
 import { i01a138b2b8ee703cab227b010f588b6a as locateKbDoc } from "./i01a138b2b8ee703cab227b010f588b6a.ts";
 import { i01a1335482f876d6808aec457f512e80 as readKbDoc } from "./i01a1335482f876d6808aec457f512e80.ts";
 import { scopeEntries } from "./i01a18e2a3b4b798d98068d4778a158e6.ts";
-import { cacheGit, cachePath, fetchCache, origin, remoteKey, userDir } from "./i01a15baf13e27bd88dc880d4871f2210.ts";
+import { cacheGit, cachePath, fetchCache, hasRelativeOrigin, origin, remoteKey, userDir } from "./i01a15baf13e27bd88dc880d4871f2210.ts";
 import { pathComponent } from "./i01a13c760de87562b4738946402010b8.ts";
 
 const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,7 +41,7 @@ export async function i9dfd0b735ec95af1948f2b3311749c52(ref: string, head: strin
 		let owners: Bridge[] | undefined;
 		for (const [i, at] of ats.entries()) {
 			const { doc } = wanted[i]!;
-			const relativeIdDock = existsSync(at) && at === idDockPath(hero, doc) && !origin(undefined, doc);
+			const relativeIdDock = existsSync(at) && at === idDockPath(hero, doc) && hasRelativeOrigin(doc);
 			const verified = relativeIdDock ? (owners ??= originBases(hero)).some((owner) => isRepoDock(owner, doc, at)) : isRepoDock(hero, doc, at);
 			if (!verified) throw new Error(`cannot dock ${doc.fm.name} from ${hero.dir}: use the hero's main checkout or an official dock`);
 		}
@@ -229,14 +229,32 @@ function plan(hero: Bridge, doc: RepoDoc, at: string, { head, workBranch, feat }
 	const docked = { ...base, shown: `origin/${trunk}`, commit: commit(tip).text, note };
 	// A hero or base in a feat's scopes is docked read-only, as the feat's work is read there (dock-read-only-detached).
 	if (feat || !holdsHeroOrBase(cache, tip)) return docked;
-	let branch = `${hero.id}/dock`;
+	const branch = dockBranch(cache, at, hero.id!, at === idDockPath(hero, doc));
+	return { ...docked, branch };
+}
+
+function dockBranch(cache: string, at: string, id: string, idDock: boolean): string {
+	const wanted = `${id}/dock`;
 	// The path uses lowercase IDs, but a registered worktree's Git refs keep their original spelling.
 	if (existsSync(at) && registeredWorktree(cache, at)) {
 		const on = git(at, "symbolic-ref", "-q", "HEAD");
 		const match = on.ok && /^refs\/heads\/([^/]+)\/dock$/.exec(on.text);
-		if (match && match[1]!.toLowerCase() === hero.id!.toLowerCase()) branch = `${match[1]}/dock`;
+		if (match && match[1]!.toLowerCase() === id.toLowerCase()) return `${match[1]}/dock`;
 	}
-	return { ...docked, branch };
+	if (!idDock) return wanted;
+	// Removing a worktree leaves its branch behind. Prefer that local work over a published tip.
+	for (const prefix of ["refs/heads/", "refs/remotes/origin/nosedive/"]) {
+		const listed = cacheGit(cache, "for-each-ref", "--ignore-case", "--format=%(refname)", prefix + wanted);
+		must(listed, `cannot look up ${prefix}${wanted}`);
+		const matches = listed.text.split(/\r?\n/)
+			.filter((ref) => ref.startsWith(prefix) && ref.endsWith("/dock"))
+			.map((ref) => ref.slice(prefix.length))
+			.filter((branch) => branch.toLowerCase() === wanted.toLowerCase());
+		if (matches.includes(wanted)) return wanted;
+		if (matches.length > 1) throw new Error(`ambiguous dock refs under ${prefix}: ${matches.join(", ")}`);
+		if (matches.length) return matches[0]!;
+	}
+	return wanted;
 }
 
 /** Whether a commit's config names a primary root of kind hero or base: the root whose quid is its `id`, else its first. @see kb/01a1bd83-70eb-761d-998c-c4d957a14cfd.md */
@@ -323,11 +341,21 @@ function place({ name, repoId, at, cache, trunk, branch, shown, commit, note }: 
 function configureDockBranch(cache: string, branch: string, repoId: string, trunk: string): void {
 	const pushRemote = `nosedive-dock-${branch.split("/")[0]}`;
 	const destination = `refs/heads/nosedive/${branch}`;
-	const pushUrl = cacheGit(cache, "remote", "get-url", "--push", "origin");
-	must(pushUrl, "cannot find the dock's origin push URL");
+	// Copy config, not resolved endpoints: Git must apply its rewrite rules exactly once.
+	for (const field of ["url", "pushurl"]) {
+		const source = `remote.origin.${field}`;
+		const target = `remote.${pushRemote}.${field}`;
+		const values = cacheGit(cache, "config", "--null", "--get-all", source);
+		if (field !== "pushurl" || values.status !== 1) must(values, `cannot read ${source}`);
+		const cleared = cacheGit(cache, "config", "--unset-all", target);
+		if (cleared.status !== 5) must(cleared, `cannot clear ${target}`); // 5: no such key
+		if (values.ok) {
+			for (const value of values.stdout.split("\0").slice(0, -1)) {
+				must(cacheGit(cache, "config", "--add", target, value), `cannot configure ${target}`);
+			}
+		}
+	}
 	const config = {
-		[`remote.${pushRemote}.url`]: pushUrl.text,
-		[`remote.${pushRemote}.pushurl`]: pushUrl.text,
 		[`remote.${pushRemote}.fetch`]: `+${destination}:refs/remotes/origin/nosedive/${branch}`,
 		[`remote.${pushRemote}.push`]: `refs/heads/${branch}:${destination}`,
 		[`remote.${pushRemote}.skipFetchAll`]: "true",

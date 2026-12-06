@@ -200,6 +200,34 @@ test("a writable dock pushes to its namespaced branch and can rebase from trunk"
 	assert.equal(readFileSync(join(dir, "mine.md"), "utf8"), "mine\n");
 });
 
+test("re-creating a removed ID dock after a case change recovers its local branch, then its published branch", async () => {
+	const { hero, heroId, ids, origins, ctx, at, cache } = dockHero();
+	const branch = `${heroId}/dock`;
+	const dir = at("docked");
+	const shared = cache(ids.docked);
+	await dock(ids.docked, undefined, ctx);
+	const published = commitAll(dir, { "published.md": "published\n" });
+	git(["push", "-q"], dir);
+	const local = commitAll(dir, { "local.md": "not pushed yet\n" });
+	bareGit(["worktree", "remove", dir], shared);
+	bareGit(["pack-refs", "--all"], shared);
+	const config = join(hero, ".nosedive/config.yaml");
+	writeFileSync(config, readFileSync(config, "utf8").replace(`id: ${heroId}`, `id: ${heroId.toUpperCase()}`));
+	await dock(ids.docked, undefined, ctx);
+	assert.equal(head(dir), local);
+	assert.equal(git(["symbolic-ref", "HEAD"], dir), `refs/heads/${branch}`);
+	git(["push", "-q"], dir);
+	assert.equal(git(["rev-parse", `refs/heads/nosedive/${branch}`], origins.docked), local);
+
+	bareGit(["worktree", "remove", dir], shared);
+	bareGit(["branch", "-D", branch], shared);
+	await dock(ids.docked, undefined, ctx);
+	assert.equal(head(dir), local);
+	assert.equal(git(["rev-parse", "HEAD^"], dir), published);
+	assert.equal(git(["symbolic-ref", "HEAD"], dir), `refs/heads/${branch}`);
+	assert.equal(git(["rev-parse", "--abbrev-ref", "@{push}"], dir), `origin/nosedive/${branch}`);
+});
+
 test("a dock keeps origin's explicit push URL even when pushInsteadOf matches it", async () => {
 	const { heroId, ids, ctx, at } = dockHero();
 	await dock(ids.docked, "main", ctx);
@@ -209,6 +237,31 @@ test("a dock keeps origin's explicit push URL even when pushInsteadOf matches it
 	git(["config", "url.rewritten:.pushInsteadOf", "fixture:"], dir);
 	await dock(ids.docked, undefined, ctx);
 	assert.equal(git(["remote", "get-url", "--push", `nosedive-dock-${heroId}`], dir), endpoint);
+});
+
+test("a dock mirrors ordered raw URL lists and drops stale explicit push URLs on reconfiguration", async () => {
+	const { heroId, ids, ctx, at } = dockHero();
+	await dock(ids.docked, undefined, ctx);
+	const dir = at("docked");
+	const remote = `nosedive-dock-${heroId}`;
+	const origin = git(["config", "remote.origin.url"], dir);
+	git(["config", "--add", "remote.origin.url", "fixture:alternate"], dir);
+	git(["config", "url.once:.insteadOf", "fixture:"], dir);
+	git(["config", "url.twice:.insteadOf", "once:"], dir);
+	git(["config", "--add", "remote.origin.pushurl", "fixture:one"], dir);
+	git(["config", "--add", "remote.origin.pushurl", "fixture:two"], dir);
+	await dock(ids.docked, undefined, ctx);
+	assert.equal(git(["config", "--get-all", `remote.${remote}.url`], dir), `${origin}\nfixture:alternate`);
+	assert.equal(git(["config", "--get-all", `remote.${remote}.pushurl`], dir), "fixture:one\nfixture:two");
+	assert.equal(git(["remote", "get-url", "--push", "--all", remote], dir), "once:one\nonce:two");
+
+	git(["config", "--unset-all", "remote.origin.pushurl"], dir);
+	git(["config", "--unset-all", "remote.origin.url", "^fixture:"], dir);
+	git(["config", "url.push:.pushInsteadOf", origin], dir);
+	await dock(ids.docked, undefined, ctx);
+	assert.equal(git(["config", "--get-all", `remote.${remote}.url`], dir), origin);
+	assert.equal(spawnSync("git", ["config", "--get-all", `remote.${remote}.pushurl`], { cwd: dir }).status, 1);
+	assert.equal(git(["remote", "get-url", "--push", "--all", remote], dir), "push:");
 });
 
 test("an official dock can dock its own data repo", async () => {
