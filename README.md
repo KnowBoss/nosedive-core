@@ -1,4 +1,4 @@
-# nosedive-core
+# [nosedive-core](kb/01a1336b-c0b8-7cde-b7c6-285196062297.md)
 
 nosedive's core cape: the launcher, the basic actions, and the functions other capes import. Free to use under the [MIT License](LICENSE).
 
