@@ -112,7 +112,7 @@ export async function i01a1336a958f71c7beec4db3195c7966(argv: string[], ctx: Ctx
 	try {
 		// Git invokes this before hero lookup, including from linked worktrees.
 		if (argv[0] === "pre-push.hook") {
-			await checkPushSubjects(argv[1], ctx);
+			await checkPushSubjects(argv[2], ctx);
 			return 0;
 		}
 		// A workspace checkout is never a hero, so nothing acts on one by running inside it.
@@ -207,8 +207,31 @@ export function consoleCtx(capes: Cape[]): Ctx {
 }
 
 /** Reject temporary CRUD subjects in the commit range of each update Git passes on stdin. */
-async function checkPushSubjects(remote: string | undefined, ctx: Ctx): Promise<void> {
-	const git = (...args: string[]) => spawnSync("git", args, { cwd: ctx.cwd, encoding: "utf8" });
+async function checkPushSubjects(destination: string | undefined, ctx: Ctx): Promise<void> {
+	const git = (args: string[], input?: string) => spawnSync("git", ["--no-replace-objects", ...args], {
+		cwd: ctx.cwd, encoding: "utf8", input,
+	});
+	// Consult the push URL once when Git supplies no usable old commit. Tracking
+	// refs may be stale or describe a different server. If lookup fails, scan all history.
+	let published: string | undefined;
+	function publishedExclusions(): string {
+		if (!destination) return "";
+		const advertised = spawnSync("git", ["ls-remote", "--", destination], {
+			cwd: ctx.cwd, encoding: "utf8", timeout: 15_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+		});
+		if (advertised.status !== 0) return "";
+		const objects = new Set(advertised.stdout.split(/\r?\n/).flatMap((line) => {
+			const oid = /^([0-9a-f]+)\t/.exec(line)?.[1];
+			return oid ? [`${oid}^{commit}\n`] : [];
+		}));
+		if (!objects.size) return "";
+		const known = git(["cat-file", "--batch-check=%(objecttype) %(objectname)"], [...objects].join(""));
+		if (known.status !== 0) return "";
+		return known.stdout.split(/\r?\n/).flatMap((line) => {
+			const oid = /^commit ([0-9a-f]+)$/.exec(line)?.[1];
+			return oid ? [`^${oid}\n`] : [];
+		}).join("");
+	}
 	for (const line of (await ctx.stdin()).split(/\r?\n/)) {
 		if (!line.trim()) continue;
 		const update = /^\S+ ([0-9a-f]+) (\S+) ([0-9a-f]+)$/.exec(line);
@@ -217,17 +240,18 @@ async function checkPushSubjects(remote: string | undefined, ctx: Ctx): Promise<
 		const remoteRef = update[2]!;
 		const remoteOid = update[3]!;
 		if (/^0+$/.test(localOid)) continue;
-		const localTip = git("rev-parse", "--verify", "--quiet", `${localOid}^{commit}`);
+		const localTip = git(["rev-parse", "--verify", "--quiet", `${localOid}^{commit}`]);
 		if (localTip.status !== 0) {
 			// A tag can point to a tree or blob, which introduces no commits.
-			if (git("cat-file", "-t", `${localOid}^{}`).status === 0) continue;
+			if (git(["cat-file", "-t", `${localOid}^{}`]).status === 0) continue;
 			throw new Error(`cannot inspect ${localOid} for push to ${remoteRef}`);
 		}
-		const remoteTip = git("rev-parse", "--verify", "--quiet", `${remoteOid}^{commit}`);
-		const base = remoteTip.status === 0
-			? [`^${remoteTip.stdout.trim()}`]
-			: remote ? ["--not", `--remotes=${remote}`] : [];
-		const log = git("log", "--no-show-signature", "--no-notes", "--format=%h %s", "--grep=^crud:", localTip.stdout.trim(), ...base, "--");
+		const remoteTip = git(["rev-parse", "--verify", "--quiet", `${remoteOid}^{commit}`]);
+		const exclusions = remoteTip.status === 0 ? `^${remoteTip.stdout.trim()}\n` : (published ??= publishedExclusions());
+		const log = git(
+			["log", "--no-show-signature", "--no-notes", "--format=%h %s", "--grep=^crud:", localTip.stdout.trim(), "--stdin", "--"],
+			exclusions,
+		);
 		if (log.status !== 0) throw new Error(`cannot inspect commits for push to ${remoteRef}: ${log.stderr?.trim() || log.error?.message || "git log failed"}`);
 		const blocked = log.stdout.split(/\r?\n/).filter((commit) => /^[0-9a-f]+ crud:/.test(commit));
 		if (blocked.length) {

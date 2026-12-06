@@ -559,6 +559,28 @@ test("seeded pre-push blocks outgoing crud: subjects on branches and tags", asyn
 	assert.equal(deletion.status, 0, deletion.stderr);
 });
 
+test("seeded pre-push checks the push URL and ignores stale tracking refs", async () => {
+	const dir = gitRepo("seed-hook-push-url");
+	const fetchRemote = posix(tempDir("seed-hook-fetch-remote"));
+	const pushRemote = posix(tempDir("seed-hook-push-remote"));
+	for (const remote of [fetchRemote, pushRemote]) git(["init", "--bare", "-q", remote], dir);
+	git(["remote", "add", "origin", fetchRemote], dir);
+	git(["commit", "--allow-empty", "-qm", "crud: only in the fetch remote"], dir);
+	const tracked = git(["rev-parse", "HEAD"], dir);
+	git(["-c", "core.hooksPath=.git/hooks", "push", "origin", "main"], dir);
+	ok(await run(["seed"], dir));
+
+	for (const destination of [pushRemote, fetchRemote]) {
+		if (destination === fetchRemote) git(["--git-dir", fetchRemote, "update-ref", "-d", "refs/heads/main"], dir);
+		git(["remote", "set-url", "--push", "origin", destination], dir);
+		assert.equal(git(["rev-parse", "origin/main"], dir), tracked);
+		const blocked = spawnSync("git", ["push", "origin", "main"], { cwd: dir, encoding: "utf8" });
+		assert.equal(blocked.status, 1, blocked.stderr);
+		assert.match(blocked.stderr, /crud: only in the fetch remote/);
+		assert.equal(git(["--git-dir", destination, "for-each-ref", "refs/heads"], dir), "");
+	}
+});
+
 test("runs the pilot's own pre-push first, replaying stdin to both, and its failure fails the push (seed-pre-push-hook-shim)", async () => {
 	const dir = pilotRepo("seed-hook-chain", ".git/hooks/pre-push", '#!/bin/sh\ncat > "$(dirname "$0")/seen"\nexit 3\n');
 	ok(await run(["seed"], dir));
