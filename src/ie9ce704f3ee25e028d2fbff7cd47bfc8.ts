@@ -95,10 +95,13 @@ function checkRepo(bridge: Bridge, kbDir: string, name: string | undefined, meta
 	if (reached.status !== 0) throw new Error(`cannot reach ${origin}, so no repo was registered: ${(reached.stderr || reached.stdout).trim()}`);
 }
 
-/** Core's own kinds and repos go where the hero reads them; any other doc goes in the target. */
+/**
+ * Core's repos go where the hero reads them; any other doc, a kind included, goes in the target: kinds live in the kb of
+ * any root and are shared by all of them (kinds-in-kb), `.nosedive/kinds/` being deprecated.
+ */
 function targetDir(bridge: Bridge, kindId: string | undefined): string {
-	const managed = kindId === KIND_OF_KINDS ? bridge.kindsDir : kindId === REPO_KIND ? bridge.reposDir : undefined;
+	const managed = kindId === REPO_KIND ? bridge.reposDir : undefined;
 	if (!managed) return bridge.targetDir;
-	if (process.env.NOSEDIVE_AT) throw new Error(`core's ${kindId === REPO_KIND ? "repos" : "kinds"} live in ${relative(bridge.dir, managed).replace(/\\/g, "/")}, where the hero reads them, whatever base is selected: drop --at`);
+	if (process.env.NOSEDIVE_AT) throw new Error(`core's repos live in ${relative(bridge.dir, managed).replace(/\\/g, "/")}, where the hero reads them, whatever base is selected: drop --at`);
 	return managed;
 }

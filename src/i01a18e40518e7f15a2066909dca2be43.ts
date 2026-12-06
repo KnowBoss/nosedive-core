@@ -65,21 +65,39 @@ export function i01a18e40518e7f15a2066909dca2be43(hero: Bridge, capes: Cape[]): 
 	return groups;
 }
 
-/** The kinds a repo declares, in its `.nosedive/kinds/`. */
+/**
+ * The kinds a repo declares: kind docs in the kb of any of its roots, all shared by every root, the primary root's kb
+ * first (kinds-in-kb). `.nosedive/kinds/` is deprecated but still read, for a name no kb doc declares.
+ */
 function ownKinds(hero: Bridge): Record<string, KindMeta> {
 	const kinds: Record<string, KindMeta> = {};
-	if (!hero.kindsDir || !existsSync(hero.kindsDir)) return kinds;
-	for (const file of readdirSync(hero.kindsDir).filter((name) => name.endsWith(".md")).sort()) {
-		const path = join(hero.kindsDir, file);
+	const dirs = [...new Set([hero.kbDir, ...hero.roots.map((root) => root.dir)])];
+	for (const dir of dirs) Object.assign(kinds, kindsIn(hero, dir, kinds, true));
+	if (hero.kindsDir) Object.assign(kinds, kindsIn(hero, hero.kindsDir, kinds, false));
+	return kinds;
+}
+
+/** A front matter naming the kind of kinds, told apart without parsing every doc of a kb. */
+const KIND_DOC = /^kind:\s*(?:(?:core|nosedive-core|01a1336b-c0b8-7cde-b7c6-285196062297):)?kind\s*$/m;
+
+/** The kind docs in one folder, leaving out any name `taken` already declares. */
+function kindsIn(hero: Bridge, dir: string, taken: Record<string, KindMeta>, sniff: boolean): Record<string, KindMeta> {
+	const kinds: Record<string, KindMeta> = {};
+	if (!existsSync(dir)) return kinds;
+	for (const file of readdirSync(dir).filter((name) => name.endsWith(".md")).sort()) {
+		const path = join(dir, file);
 		let doc;
 		try {
-			doc = { ...readKbDoc(readFileSync(path, "utf8"), path), path };
+			const text = readFileSync(path, "utf8");
+			// A kb holds every kind of doc: only a kind doc is worth parsing.
+			if (sniff && !KIND_DOC.test(text.slice(0, text.indexOf("\n---", 3) + 1 || 4096))) continue;
+			doc = { ...readKbDoc(text, path), path };
 		} catch {
 			continue;
 		}
 		const kind = docKind(doc, hero.id);
 		const name = String(doc.fm.name);
-		if (kind.owner !== CORE_OWNER || kind.name !== "kind" || name in kinds) continue;
+		if (kind.owner !== CORE_OWNER || kind.name !== "kind" || name in kinds || name in taken) continue;
 		const meta = (doc.fm.meta ?? {}) as { schema?: unknown };
 		const dropWhen = dropWhenOf(doc.body);
 		kinds[name] = { ...meta, links: doc.fm.links ?? [], id: String(doc.fm.id), ...(doc.fm.gist !== undefined ? { gist: String(doc.fm.gist) } : {}), name, owner: hero.id!, file: relative(hero.dir, path).replace(/\\/g, "/"), repoDir: hero.dir, ...(dropWhen !== undefined ? { dropWhen } : {}) };
