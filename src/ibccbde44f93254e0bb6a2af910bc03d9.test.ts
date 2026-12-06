@@ -86,8 +86,7 @@ async function wearingBuilt(label: string) {
 	git(["commit", "-qm", "wear greet-cape"], bridge);
 	ok(await run(["seed"], bridge));
 	const built = git(["rev-parse", "HEAD"], origin);
-	const heroName = /^name: (.+)$/m.exec(readFileSync(readRepoConfig(bridge)!.roots.find((root) => root.id === readRepoConfig(bridge)!.root)!.path, "utf8"))![1]!;
-	const dock = join(process.env.NOSEDIVE_USER_DIR, "docks", heroName, "greet-cape");
+	const dock = join(process.env.NOSEDIVE_USER_DIR, "docks", readRepoConfig(bridge)!.id!, repoId);
 	return { bridge, origin, repoId, built, dock };
 }
 

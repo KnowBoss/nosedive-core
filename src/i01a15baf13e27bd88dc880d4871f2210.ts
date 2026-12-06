@@ -168,12 +168,25 @@ function trunkOf(doc: RepoDoc, cache: string): string {
 	return cacheGit(cache, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD").text.replace(/^origin\//, "") || "main";
 }
 
-/** The repo's origin, a path in it resolved against the bridge. */
-function origin(bridge: Bridge, doc: RepoDoc): string {
+function originUrl(doc: RepoDoc): string {
 	const remotes = ((doc.fm.meta as { remotes?: Record<string, unknown> } | undefined)?.remotes ?? {}) as Record<string, unknown>;
 	const url = remotes.origin;
 	if (typeof url !== "string" || !url) throw new Error(`${String(doc.fm.name)} has no meta.remotes.origin to fetch from`);
-	return URL_SHAPED.test(url) || isAbsolute(url) ? url : resolve(bridge.dir, url);
+	return url;
+}
+
+function isRelativeOrigin(url: string): boolean {
+	return !URL_SHAPED.test(url) && !isAbsolute(url);
+}
+
+export function hasRelativeOrigin(doc: RepoDoc): boolean {
+	return isRelativeOrigin(originUrl(doc));
+}
+
+/** The repo's origin, with a relative path resolved against the bridge. */
+export function origin(bridge: Bridge, doc: RepoDoc): string {
+	const url = originUrl(doc);
+	return isRelativeOrigin(url) ? resolve(bridge.dir, url) : url;
 }
 
 function git(cwd: string, ...args: string[]): { ok: boolean; text: string } {
@@ -182,7 +195,7 @@ function git(cwd: string, ...args: string[]): { ok: boolean; text: string } {
 }
 
 /** Runs git on a cache, naming it with `--git-dir` so it works when git requires bare repositories to be named (`safe.bareRepository=explicit`); every git command core runs in a cache goes through it. */
-export function cacheGit(dir: string, ...args: string[]): { ok: boolean; text: string } {
-	const result = spawnSync("git", ["--git-dir", dir, ...args], { cwd: dir, encoding: "utf8" });
-	return { ok: result.status === 0, text: (result.status === 0 ? result.stdout : result.stderr || result.stdout || "").trim() };
+export function cacheGit(dir: string, ...args: string[]) {
+	const { status, stdout, stderr } = spawnSync("git", ["--git-dir", dir, ...args], { cwd: dir, encoding: "utf8" });
+	return { ok: status === 0, text: (status === 0 ? stdout : stderr || stdout || "").trim(), status, stdout };
 }
