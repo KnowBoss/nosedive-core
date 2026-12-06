@@ -12,3 +12,5 @@ npm run dev -- scaf                # write the files the action docs call for
 npm test                           # the docs-and-files check, then every test
 npm run build [-- --dev]           # dist/core.js and dist/cli.js; --dev builds uncommitted work
 ```
+
+Pull requests run Core Regression on Linux and Windows. Each push to `main` runs Core Smoke on both platforms. It checks types, builds the CLI, starts it, and seeds and pushes a test repo. The npm release command waits for Core Smoke on the commit it will bundle.
