@@ -151,6 +151,27 @@ test("a failed worktree add does not claim the dock branch for a repo doc sharin
 	assert.equal(git(["config", `branch.${heroId}/dock.nosediveRepo`], otherDock), other);
 });
 
+test("a failed checkout claims ownership only if it attached the intended dock branch", async () => {
+	const { heroId, ids, ctx, at } = dockHero();
+	const dir = at("docked");
+	const branch = `${heroId}/dock`;
+	await dock(ids.docked, "main", ctx);
+	git(["branch", heroId], dir); // Blocks creation of a ref under this name.
+	await assert.rejects(dock(ids.docked, undefined, ctx), /cannot move .* onto/);
+	detached(dir);
+	assert.doesNotMatch(git(["config", "--local", "--list"], dir), /\.nosediverepo=/i);
+	git(["branch", "-D", heroId], dir);
+	const hooks = tempDir("dock-hooks");
+	writeFileSync(join(hooks, "post-checkout"), "#!/bin/sh\necho 'fixture hook failed' >&2\nexit 1\n", { mode: 0o755 });
+	git(["config", "core.hooksPath", hooks.replace(/\\/g, "/")], dir);
+	const warnings: string[] = [];
+	await dock(ids.docked, undefined, { ...ctx, err: (text) => void warnings.push(text) });
+	assert.equal(git(["symbolic-ref", "HEAD"], dir), `refs/heads/${branch}`);
+	assert.equal(git(["config", `branch.${branch}.nosediveRepo`], dir), ids.docked);
+	assert.equal(git(["rev-parse", "--abbrev-ref", "@{upstream}"], dir), "origin/main");
+	assert.match(warnings.join("\n"), /warning: .*fixture hook failed/);
+});
+
 test("docks to the same place from any branch of the docking hero, leaving the hero untouched", async () => {
 	const { hero, heroId, ids, ctx, at } = dockHero();
 	await dock(ids.docked, undefined, ctx);
@@ -177,6 +198,17 @@ test("a writable dock pushes to its namespaced branch and can rebase from trunk"
 	git(["pull", "-q", "--rebase"], dir);
 	assert.equal(git(["rev-parse", "HEAD^"], dir), tip);
 	assert.equal(readFileSync(join(dir, "mine.md"), "utf8"), "mine\n");
+});
+
+test("a dock keeps origin's explicit push URL even when pushInsteadOf matches it", async () => {
+	const { heroId, ids, ctx, at } = dockHero();
+	await dock(ids.docked, "main", ctx);
+	const dir = at("docked");
+	const endpoint = "fixture:push/repo";
+	git(["config", "remote.origin.pushurl", endpoint], dir);
+	git(["config", "url.rewritten:.pushInsteadOf", "fixture:"], dir);
+	await dock(ids.docked, undefined, ctx);
+	assert.equal(git(["remote", "get-url", "--push", `nosedive-dock-${heroId}`], dir), endpoint);
 });
 
 test("an official dock can dock its own data repo", async () => {
@@ -271,6 +303,13 @@ test("a sibling discovers a nested relative-origin dock only through its officia
 	assert.match(existing.err, /was not fast-forwarded/);
 	assert.equal(head(nested), before);
 	assert.equal(git(["rev-parse", "origin/main"], nested), before);
+	writeFileSync(config, readFileSync(config, "utf8").replace(`id: ${parentId}`, `id: ${parentId.toLowerCase()}`));
+	git(["config", "--unset", `branch.${branch}.pushRemote`], official);
+	const tip = commitAll(origins.docked, { "parent-update.md": "new\n" });
+	await dock(ids.docked, undefined, ctx);
+	assert.equal(head(official), tip);
+	assert.equal(git(["symbolic-ref", "HEAD"], official), `refs/heads/${branch}`);
+	assert.equal(git(["config", `branch.${branch}.pushRemote`], official), `nosedive-dock-${parentId}`);
 	git(["config", "--unset", `branch.${branch}.nosediveRepo`], official);
 	await assert.rejects(dock(id, undefined, { ...ctx, cwd: sibling }), /cannot dock nested from/);
 });

@@ -228,7 +228,15 @@ function plan(hero: Bridge, doc: RepoDoc, at: string, { head, workBranch, feat }
 	const tip = `refs/remotes/origin/${trunk}`;
 	const docked = { ...base, shown: `origin/${trunk}`, commit: commit(tip).text, note };
 	// A hero or base in a feat's scopes is docked read-only, as the feat's work is read there (dock-read-only-detached).
-	return !feat && holdsHeroOrBase(cache, tip) ? { ...docked, branch: `${hero.id}/dock` } : docked;
+	if (feat || !holdsHeroOrBase(cache, tip)) return docked;
+	let branch = `${hero.id}/dock`;
+	// The path uses lowercase IDs, but a registered worktree's Git refs keep their original spelling.
+	if (existsSync(at) && registeredWorktree(cache, at)) {
+		const on = git(at, "symbolic-ref", "-q", "HEAD");
+		const match = on.ok && /^refs\/heads\/([^/]+)\/dock$/.exec(on.text);
+		if (match && match[1]!.toLowerCase() === hero.id!.toLowerCase()) branch = `${match[1]}/dock`;
+	}
+	return { ...docked, branch };
 }
 
 /** Whether a commit's config names a primary root of kind hero or base: the root whose quid is its `id`, else its first. @see kb/01a1bd83-70eb-761d-998c-c4d957a14cfd.md */
@@ -258,14 +266,15 @@ function holdsHeroOrBase(cache: string, tip: string): boolean {
 function refusal({ name, repoId, at, cache, branch, shown, commit }: Plan): string[] {
 	if (branch) {
 		const registered = cacheGit(cache, "config", "--get", `branch.${branch}.nosediveRepo`);
-		if (registered.ok && registered.text !== repoId) return [`${branch} is already assigned to repo ${registered.text}: cannot dock ${name} on it`];
+		if (registered.ok && registered.text.toLowerCase() !== repoId) return [`${branch} is already assigned to repo ${registered.text}: cannot dock ${name} on it`];
 	}
 	if (!existsSync(at)) return [];
 	const common = git(at, "rev-parse", "--path-format=absolute", "--git-common-dir");
 	if (!common.ok || !same(common.text, cache)) return [`${at} is there already and is no dock of ${name}: move it first`];
-	const on = git(at, "symbolic-ref", "-q", "--short", "HEAD");
-	if (branch && on.ok) return on.text === branch ? [] : [`${at} is on ${on.text}, not on ${branch} as a writable dock is: move it first`];
-	if (on.ok) return [`${at} is on ${on.text}, not detached as a read-only dock is: move it first`];
+	const on = git(at, "symbolic-ref", "-q", "HEAD");
+	const current = on.text.replace(/^refs\/heads\//, "");
+	if (branch && on.ok) return on.text === `refs/heads/${branch}` ? [] : [`${at} is on ${current}, not on ${branch} as a writable dock is: move it first`];
+	if (on.ok) return [`${at} is on ${current}, not detached as a read-only dock is: move it first`];
 	const files = [...git(at, "diff", "--name-only", "HEAD").text.split("\n"), ...git(at, "ls-files", "--others", "--exclude-standard").text.split("\n")].filter(Boolean);
 	if (files.length > 0) return [`${at} has changed or untracked files, so it was not moved: ${[...new Set(files)].join(", ")}`];
 	// A detached dock becomes writable only if its HEAD is on trunk's history, so no commit is left behind on the move.
@@ -278,11 +287,18 @@ function place({ name, repoId, at, cache, trunk, branch, shown, commit, note }: 
 	if (branch) {
 		const tip = `refs/remotes/origin/${trunk}`;
 		const published = `refs/remotes/origin/nosedive/${branch}`;
+		let checkoutWarning: string | undefined;
 		if (!cacheGit(cache, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`).ok) {
 			const start = cacheGit(cache, "show-ref", "--verify", "--quiet", published).ok ? published : tip;
 			// A failed worktree add must not reserve this branch at one repo doc's starting tip.
 			if (!there) add(cache, at, name, ["--detach", at, start]);
-			must(git(at, "checkout", "-q", "--no-track", "-b", branch, there ? start : "HEAD"), `cannot move ${at} onto ${branch}`);
+			const checkout = git(at, "checkout", "-q", "--no-track", "-b", branch, there ? start : "HEAD");
+			if (!checkout.ok) {
+				// A post-checkout hook can fail after Git has already attached the new branch.
+				const on = git(at, "symbolic-ref", "-q", "HEAD");
+				if (!on.ok || on.text !== `refs/heads/${branch}`) must(checkout, `cannot move ${at} onto ${branch}`);
+				checkoutWarning = `dock: warning: checkout attached ${at} to ${branch} but reported an error: ${checkout.text}`;
+			}
 		} else if (there) {
 			// A detached dock, left read-only from before it could be writable, goes onto the branch first; refusal has checked that loses nothing.
 			if (!git(at, "symbolic-ref", "-q", "HEAD").ok) {
@@ -294,6 +310,7 @@ function place({ name, repoId, at, cache, trunk, branch, shown, commit, note }: 
 		configureDockBranch(cache, branch, repoId, trunk);
 		const ff = git(at, "merge", "-q", "--ff-only", tip);
 		if (!ff.ok) ctx.err(`dock: ${at} cannot be fast-forwarded to origin/${trunk}, so it was left as it is: ${ff.text}`);
+		if (checkoutWarning) ctx.err(checkoutWarning);
 		ctx.out(`${at}: on ${branch} at ${short(at)}\nnosedive seed there builds its capes`);
 		return;
 	}
@@ -310,6 +327,7 @@ function configureDockBranch(cache: string, branch: string, repoId: string, trun
 	must(pushUrl, "cannot find the dock's origin push URL");
 	const config = {
 		[`remote.${pushRemote}.url`]: pushUrl.text,
+		[`remote.${pushRemote}.pushurl`]: pushUrl.text,
 		[`remote.${pushRemote}.fetch`]: `+${destination}:refs/remotes/origin/nosedive/${branch}`,
 		[`remote.${pushRemote}.push`]: `refs/heads/${branch}:${destination}`,
 		[`remote.${pushRemote}.skipFetchAll`]: "true",
