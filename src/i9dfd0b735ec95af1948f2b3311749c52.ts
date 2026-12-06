@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import { dirname, join, posix } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep, posix } from "node:path";
 import { parse } from "yaml";
 import type { Ctx } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge, type Bridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
@@ -9,14 +9,14 @@ import { i01a13354845c7253a55b60bba87285d8 as findKbDoc } from "./i01a13354845c7
 import { i01a138b2b8ee703cab227b010f588b6a as locateKbDoc } from "./i01a138b2b8ee703cab227b010f588b6a.ts";
 import { i01a1335482f876d6808aec457f512e80 as readKbDoc } from "./i01a1335482f876d6808aec457f512e80.ts";
 import { scopeEntries } from "./i01a18e2a3b4b798d98068d4778a158e6.ts";
-import { cacheGit, fetchCache, remoteKey, userDir } from "./i01a15baf13e27bd88dc880d4871f2210.ts";
+import { cacheGit, cachePath, fetchCache, origin, remoteKey, userDir } from "./i01a15baf13e27bd88dc880d4871f2210.ts";
 import { pathComponent } from "./i01a13c760de87562b4738946402010b8.ts";
 
 const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type RepoDoc = ReturnType<typeof listKbDocs>[number];
 /** One repo to dock: where, from which cache, and at what. A hero or base dock is on `branch`; any other is detached at `commit`. */
-type Plan = { name: string; at: string; cache: string; trunk: string; branch?: string; shown: string; commit: string; note?: string };
+type Plan = { name: string; repoId: string; at: string; cache: string; trunk: string; branch?: string; shown: string; commit: string; note?: string };
 
 /**
  * Checks a repo, or a feat's repos, out under the hero's docks.
@@ -35,8 +35,17 @@ export async function i9dfd0b735ec95af1948f2b3311749c52(ref: string, head: strin
 
 	const found = find(hero, repos, ref);
 	const wanted = found.repo ? [{ doc: found.repo, workBranch: undefined }] : scoped(found.feat!, repos);
-	// Checked before any fetch, so a bad name docks nothing.
 	const ats = wanted.map(({ doc }) => dockPath(hero, doc));
+	if (!mayDock(hero)) {
+		for (const [i, at] of ats.entries()) {
+			if (!isRepoDock(hero, wanted[i]!.doc, at)) throw new Error(`cannot dock ${wanted[i]!.doc.fm.name} from ${hero.dir}: use the hero's main checkout or an official dock`);
+		}
+		for (const at of ats) {
+			ctx.out(at);
+			ctx.err(`dock: ${at} was not fast-forwarded from this worktree`);
+		}
+		return;
+	}
 	const plans = wanted.map(({ doc, workBranch }, i) => plan(hero, doc, ats[i]!, { head, workBranch, feat: !found.repo }, ctx));
 	// Every dock is checked before any is moved, so a refusal moves none.
 	const refused = plans.flatMap(refusal);
@@ -56,18 +65,76 @@ export function reposOf(hero: Bridge): RepoDoc[] {
 	return hero.reposDir && existsSync(hero.reposDir) ? listKbDocs(hero.reposDir) : [];
 }
 
-/** Where a repo is docked: under the hero's primary root's name, then the repo doc's. */
+/** The ID path for new docks, with a compatibility lookup for existing name-based docks. */
 export function dockPath(hero: Bridge, doc: RepoDoc): string {
+	const dockerId = String(hero.id);
+	const repoId = String(doc.fm.id);
+	if (!QUID.test(dockerId) || !QUID.test(repoId)) throw new Error("dock paths require a hero ID and a repo doc ID");
+	const at = join(userDir(), "docks", dockerId.toLowerCase(), repoId.toLowerCase());
+	if (existsSync(at)) return at;
 	const primary = hero.roots.find((root) => root.id === hero.root);
 	const docker = primary && findKbDoc(primary.dir, primary.id)?.fm.name;
-	if (typeof docker !== "string" || !docker) throw new Error("the hero's primary root has no name to keep its docks under");
-	pathComponent(docker, "the hero's primary root's name");
-	pathComponent(String(doc.fm.name), "a repo's name");
-	return join(userDir(), "docks", docker, String(doc.fm.name));
+	const repo = doc.fm.name;
+	if (typeof docker !== "string" || typeof repo !== "string") return at;
+	try {
+		pathComponent(docker, "the hero's primary root's name");
+		pathComponent(repo, "a repo's name");
+	} catch {
+		return at;
+	}
+	const legacy = join(userDir(), "docks", docker, repo);
+	return isRepoDock(hero, doc, legacy) ? legacy : at;
+}
+
+/** A registered checkout of the expected cache, including caches still stored under the old repo ID. */
+function isRepoDock(hero: Bridge, doc: RepoDoc, at: string): boolean {
+	if (!existsSync(at)) return false;
+	const common = git(at, "rev-parse", "--path-format=absolute", "--git-common-dir");
+	if (!common.ok) return false;
+	const expected = cachePath(origin(hero, doc));
+	const legacy = join(userDir(), "cache", `${doc.fm.id}.git`);
+	const cachedOrigin = cacheGit(common.text, "config", "--get", "remote.origin.url");
+	return cachedOrigin.ok && same(cachePath(cachedOrigin.text), expected)
+		&& (same(common.text, expected) || same(common.text, legacy)) && registeredWorktree(common.text, at);
+}
+
+function registeredWorktree(cache: string, at: string): boolean {
+	const listed = cacheGit(cache, "worktree", "list", "--porcelain", "-z");
+	return listed.ok && listed.text.split("\0").some((line) => line.startsWith("worktree ") && same(line.slice(9), at));
+}
+
+/** A hero can act from its own main checkout or an official writable dock of that hero. */
+function mayDock(hero: Bridge): boolean {
+	const { dir } = hero;
+	const top = git(dir, "rev-parse", "--show-toplevel");
+	const gitDir = git(dir, "rev-parse", "--absolute-git-dir");
+	const common = git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir");
+	if (!top.ok || !same(top.text, dir) || !gitDir.ok || !common.ok) return false;
+	if (same(gitDir.text, common.text)) return true;
+
+	const docks = resolve(userDir(), "docks");
+	if (!existsSync(docks)) return false;
+	const path = relative(realpathSync.native(docks), realpathSync.native(dir));
+	const [docker, repo, ...extra] = path.split(sep);
+	if (!docker || !repo || docker === ".." || extra.length || isAbsolute(path)) return false;
+	const branch = git(dir, "symbolic-ref", "-q", "--short", "HEAD").text;
+	const match = /^([0-9a-f-]+)\/dock$/i.exec(branch);
+	if (!match || !QUID.test(match[1]!)) return false;
+	const repoId = cacheGit(common.text, "config", "--get", `branch.${branch}.nosediveRepo`).text;
+	if (QUID.test(docker) && QUID.test(repo)) {
+		if (docker !== match[1] || repo !== repoId) return false;
+	} else if (QUID.test(docker) || QUID.test(repo)) {
+		return false;
+	}
+	const remote = cacheGit(common.text, "config", "--get", "remote.origin.url");
+	const cacheHome = resolve(userDir(), "cache");
+	const legacyCache = same(dirname(common.text), cacheHome) && QUID.test(posix.basename(common.text.replace(/\\/g, "/"), ".git"));
+	return remote.ok && (same(common.text, cachePath(remote.text)) || legacyCache) && registeredWorktree(common.text, dir);
 }
 
 /** Docks a repo read-only at `commit` as dock does, but reports to stderr, for a caller whose stdout is something else. */
 export function dockAt(hero: Bridge, doc: RepoDoc, commit: string, ctx: Ctx): void {
+	if (!mayDock(hero)) throw new Error(`cannot dock ${doc.fm.name} from ${hero.dir}: use the hero's main checkout or an official dock`);
 	const one = plan(hero, doc, dockPath(hero, doc), { head: commit, feat: false }, ctx);
 	const refused = refusal(one);
 	if (refused.length > 0) throw new Error(refused.join("\n"));
@@ -112,7 +179,7 @@ function plan(hero: Bridge, doc: RepoDoc, at: string, { head, workBranch, feat }
 	const name = String(doc.fm.name);
 	const { cache, trunk } = fetchCache(hero, doc, ctx);
 	const commit = (rev: string) => cacheGit(cache, "rev-parse", "--verify", "-q", `${rev}^{commit}`);
-	const base = { name, at, cache, trunk };
+	const base = { name, repoId: String(doc.fm.id).toLowerCase(), at, cache, trunk };
 	if (head !== undefined) {
 		const branch = commit(`refs/remotes/origin/${head}`);
 		const rev = branch.ok ? branch : commit(head);
@@ -155,7 +222,11 @@ function holdsHeroOrBase(cache: string, tip: string): boolean {
 }
 
 /** Why the dock at a plan's path cannot be moved there, if it cannot. */
-function refusal({ name, at, cache, branch, shown, commit }: Plan): string[] {
+function refusal({ name, repoId, at, cache, branch, shown, commit }: Plan): string[] {
+	if (branch) {
+		const registered = cacheGit(cache, "config", "--get", `branch.${branch}.nosediveRepo`);
+		if (registered.ok && registered.text !== repoId) return [`${branch} is already assigned to repo ${registered.text}: cannot dock ${name} on it`];
+	}
 	if (!existsSync(at)) return [];
 	const common = git(at, "rev-parse", "--path-format=absolute", "--git-common-dir");
 	if (!common.ok || !same(common.text, cache)) return [`${at} is there already and is no dock of ${name}: move it first`];
@@ -168,36 +239,54 @@ function refusal({ name, at, cache, branch, shown, commit }: Plan): string[] {
 	return branch && !git(at, "merge-base", "--is-ancestor", "HEAD", commit).ok ? [`${at} is detached at a commit that ${shown} lacks, so it was not moved onto ${branch}`] : [];
 }
 
-function place({ name, at, cache, trunk, branch, shown, commit, note }: Plan, ctx: Ctx): void {
+function place({ name, repoId, at, cache, trunk, branch, shown, commit, note }: Plan, ctx: Ctx): void {
 	if (note) ctx.err(note);
 	const there = existsSync(at);
 	if (branch) {
-		// A dock's branch is not named as trunk is, so a plain push goes to its upstream.
-		cacheGit(cache, "config", "push.default", "upstream");
 		const tip = `refs/remotes/origin/${trunk}`;
-		const track = () => {
-			if (!cacheGit(cache, "rev-parse", "--verify", "-q", `refs/heads/${branch}`).ok) must(cacheGit(cache, "branch", "-q", "--no-track", branch, tip), `cannot make ${branch}`);
-			cacheGit(cache, "config", `branch.${branch}.remote`, "origin");
-			cacheGit(cache, "config", `branch.${branch}.merge`, `refs/heads/${trunk}`);
-		};
+		const published = `refs/remotes/origin/nosedive/${branch}`;
+		if (!cacheGit(cache, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`).ok) {
+			const start = cacheGit(cache, "show-ref", "--verify", "--quiet", published).ok ? published : tip;
+			must(cacheGit(cache, "branch", "-q", "--no-track", branch, start), `cannot make ${branch}`);
+		}
+		configureDockBranch(cache, branch, repoId, trunk);
 		if (there) {
 			// A detached dock, left read-only from before it could be writable, goes onto the branch first; refusal has checked that loses nothing.
 			if (!git(at, "symbolic-ref", "-q", "HEAD").ok) {
-				track();
 				must(git(at, "checkout", "-q", branch), `cannot move ${at} onto ${branch}`);
 			}
-			const ff = git(at, "merge", "-q", "--ff-only", tip);
-			if (!ff.ok) ctx.err(`dock: ${at} cannot be fast-forwarded to origin/${trunk}, so it was left as it is: ${ff.text}`);
 		} else {
-			track();
 			add(cache, at, name, [at, branch]);
 		}
+		const ff = git(at, "merge", "-q", "--ff-only", tip);
+		if (!ff.ok) ctx.err(`dock: ${at} cannot be fast-forwarded to origin/${trunk}, so it was left as it is: ${ff.text}`);
 		ctx.out(`${at}: on ${branch} at ${short(at)}\nnosedive seed there builds its capes`);
 		return;
 	}
 	if (there) must(git(at, "checkout", "-q", "--detach", commit), `cannot move ${at} to ${shown}`);
 	else add(cache, at, name, ["--detach", at, commit]);
 	ctx.out(`${at}: detached at ${shown} ${short(at)}`);
+}
+
+/** Only the dock branch selects this push remote. The upstream still points at trunk. */
+function configureDockBranch(cache: string, branch: string, repoId: string, trunk: string): void {
+	const pushRemote = `nosedive-dock-${branch.split("/")[0]}`;
+	const destination = `refs/heads/nosedive/${branch}`;
+	const pushUrl = cacheGit(cache, "remote", "get-url", "--push", "origin");
+	must(pushUrl, "cannot find the dock's origin push URL");
+	const config = {
+		[`remote.${pushRemote}.url`]: pushUrl.text,
+		[`remote.${pushRemote}.fetch`]: `+${destination}:refs/remotes/origin/nosedive/${branch}`,
+		[`remote.${pushRemote}.push`]: `refs/heads/${branch}:${destination}`,
+		[`remote.${pushRemote}.skipFetchAll`]: "true",
+		[`branch.${branch}.remote`]: "origin",
+		[`branch.${branch}.merge`]: `refs/heads/${trunk}`,
+		[`branch.${branch}.nosediveRepo`]: repoId,
+		[`branch.${branch}.pushRemote`]: pushRemote,
+	};
+	for (const [key, value] of Object.entries(config)) {
+		must(cacheGit(cache, "config", "--replace-all", key, value), `cannot configure ${key}`);
+	}
 }
 
 /** A worktree of the cache, outside the hero, so a session at the dock reads none of its CLAUDE.md (dock-by-docker). */

@@ -319,8 +319,8 @@ export function dockHero(kind = "hero") {
 	const out: string[] = [];
 	const ctx: Ctx = { cwd: hero, out: (text) => void out.push(text), err: (text) => void out.push(text), stdin: async () => "", capes: [cape] };
 	return {
-		hero, heroId, ids: { docked, plain, feat }, origins: { docked: dockedOrigin, plain: plainOrigin }, work, ctx, out,
-		at: (name: string) => join(user, "docks", "some-hero", name),
+		hero, heroId, dockedId, user, ids: { docked, plain, feat }, origins: { docked: dockedOrigin, plain: plainOrigin }, work, ctx, out,
+		at: (name: "docked" | "plain") => join(user, "docks", heroId, name === "docked" ? docked : plain),
 		cache: (id: string) => cachePath(id === docked ? dockedOrigin : plainOrigin),
 	};
 }

@@ -169,7 +169,7 @@ function trunkOf(doc: RepoDoc, cache: string): string {
 }
 
 /** The repo's origin, a path in it resolved against the bridge. */
-function origin(bridge: Bridge, doc: RepoDoc): string {
+export function origin(bridge: Bridge, doc: RepoDoc): string {
 	const remotes = ((doc.fm.meta as { remotes?: Record<string, unknown> } | undefined)?.remotes ?? {}) as Record<string, unknown>;
 	const url = remotes.origin;
 	if (typeof url !== "string" || !url) throw new Error(`${String(doc.fm.name)} has no meta.remotes.origin to fetch from`);
