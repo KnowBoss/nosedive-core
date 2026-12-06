@@ -1,9 +1,7 @@
-name: Core CI
+name: Core Regression
 
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
