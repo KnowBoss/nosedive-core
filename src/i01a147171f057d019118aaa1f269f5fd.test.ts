@@ -118,11 +118,13 @@ test("a version is published only when a branch on the owner's origin holds it, 
 	const origin = tempDir("find-kind-origin");
 	git(["init", "-q", "--bare", "-b", "main"], origin);
 	git(["remote", "add", "origin", origin], dir);
+	git(["commit", "--amend", "-qm", "feat(idea): define schema"], dir);
 	git(["push", "-q", "origin", "main"], dir);
 	assert.equal(assertPublished(idea(), hero), versionOf(idea()));
 	ok(await run(["crud", idea().id!, "--meta", "-"], dir, "schema:\n  additionalProperties: false\n"));
 	assert.throws(() => assertPublished(idea(), hero), /land or push it first/, "the new schema is not pushed");
 	assert.notEqual(git(["rev-parse", "HEAD"], dir), git(["rev-parse", "origin/main"], dir));
+	git(["commit", "--amend", "-qm", "feat(idea): close schema"], dir);
 	git(["push", "-q", "origin", "HEAD:refs/heads/topic"], dir);
 	assert.equal(assertPublished(idea(), hero), versionOf(idea()), "pushed to a branch that is neither trunk nor a feat's work branch, it is published");
 });

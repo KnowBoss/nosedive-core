@@ -55,6 +55,7 @@ test("a kind that is not the holding repo's own is named in a canonical scope, v
 	const origin = tempDir("crud-mint-foreign-origin");
 	git(["init", "-q", "--bare", "-b", "main"], origin);
 	git(["remote", "add", "origin", origin], bridge);
+	git(["commit", "--amend", "-qm", "feat(idea): define schema"], bridge);
 	git(["push", "-q", "origin", "main"], bridge);
 	const path = ok(await run(["--at", "workspace/loose", "crud", "idea", "fly"], bridge));
 	const hero = findBridge(bridge)!;

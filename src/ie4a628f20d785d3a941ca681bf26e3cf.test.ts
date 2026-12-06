@@ -528,6 +528,59 @@ test("places an LF-only executable pre-push shim and claims core.hooksPath on ev
 	assert.equal(readFileSync(hook, "utf8"), SHIM);
 });
 
+test("seeded pre-push blocks outgoing crud: subjects on branches and tags", async () => {
+	const dir = gitRepo("seed-hook-crud");
+	const remote = tempDir("seed-hook-remote");
+	git(["init", "--bare", "-q"], remote);
+	git(["remote", "add", "origin", posix(remote)], dir);
+	git(["commit", "--allow-empty", "-qm", "crud: already published"], dir);
+	git(["-c", "core.hooksPath=.git/hooks", "push", "origin", "main"], dir);
+	ok(await run(["seed"], dir));
+
+	const push = (...refs: string[]) => spawnSync("git", ["push", "origin", ...refs], {
+		cwd: dir, encoding: "utf8", env: { ...process.env, NOSEDIVE_HERO: remote },
+	});
+	const commit = (subject: string, ...args: string[]) => git(["commit", "--allow-empty", "-qm", subject, ...args], dir);
+	commit("feat(hook): add coverage", "-m", "crud: appears in the body");
+	const clean = push("main", "main:clean-branch");
+	assert.equal(clean.status, 0, clean.stderr);
+
+	commit("crud: replace");
+	const bad = git(["rev-parse", "--short", "HEAD"], dir);
+	git(["-c", "tag.gpgSign=false", "tag", "-am", "Test tag", "crud-tag"], dir);
+	commit("feat(hook): later commit");
+	for (const refs of [["main"], ["main:new-branch"], ["refs/remotes/origin/main:refs/heads/another-branch", "crud-tag"]]) {
+		const blocked = push(...refs);
+		assert.equal(blocked.status, 1, blocked.stderr);
+		assert.ok(blocked.stderr.includes(`${bad} crud: replace`), blocked.stderr);
+		assert.match(blocked.stderr, /feat\(<name>\): <commit-gist>/);
+	}
+	const deletion = push(":clean-branch");
+	assert.equal(deletion.status, 0, deletion.stderr);
+});
+
+test("seeded pre-push checks the push URL and ignores stale tracking refs", async () => {
+	const dir = gitRepo("seed-hook-push-url");
+	const fetchRemote = posix(tempDir("seed-hook-fetch-remote"));
+	const pushRemote = posix(tempDir("seed-hook-push-remote"));
+	for (const remote of [fetchRemote, pushRemote]) git(["init", "--bare", "-q", remote], dir);
+	git(["remote", "add", "origin", fetchRemote], dir);
+	git(["commit", "--allow-empty", "-qm", "crud: only in the fetch remote"], dir);
+	const tracked = git(["rev-parse", "HEAD"], dir);
+	git(["-c", "core.hooksPath=.git/hooks", "push", "origin", "main"], dir);
+	ok(await run(["seed"], dir));
+
+	for (const destination of [pushRemote, fetchRemote]) {
+		if (destination === fetchRemote) git(["--git-dir", fetchRemote, "update-ref", "-d", "refs/heads/main"], dir);
+		git(["remote", "set-url", "--push", "origin", destination], dir);
+		assert.equal(git(["rev-parse", "origin/main"], dir), tracked);
+		const blocked = spawnSync("git", ["push", "origin", "main"], { cwd: dir, encoding: "utf8" });
+		assert.equal(blocked.status, 1, blocked.stderr);
+		assert.match(blocked.stderr, /crud: only in the fetch remote/);
+		assert.equal(git(["--git-dir", destination, "for-each-ref", "refs/heads"], dir), "");
+	}
+});
+
 test("runs the pilot's own pre-push first, replaying stdin to both, and its failure fails the push (seed-pre-push-hook-shim)", async () => {
 	const dir = pilotRepo("seed-hook-chain", ".git/hooks/pre-push", '#!/bin/sh\ncat > "$(dirname "$0")/seen"\nexit 3\n');
 	ok(await run(["seed"], dir));
