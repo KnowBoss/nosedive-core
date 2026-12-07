@@ -86,7 +86,7 @@ test("a worn cape with no build for this core is listed as not built, not left o
 	await registerRepo(bridge, "stamp-cape", stampCapeRepo());
 	setCapes(bridge, ["stamp-cape"]);
 	const listed = ok(await run(["pass"], bridge));
-	assert.match(listed, /\nstamp-cape\n {2}not built: run `npx -y nosedive@dev seed`, until then its gates are missing/);
+	assert.match(listed, /\nstamp-cape\n {2}not built: run `nosedive seed`, until then its gates are missing/);
 	const refused = await run(["pass", "--stamp", "01a14b36-0000-7000-8000-000000000000"], bridge);
 	assert.match(refused.err, /no gate usage matches[^]*stamp-cape\n {2}not built/);
 });

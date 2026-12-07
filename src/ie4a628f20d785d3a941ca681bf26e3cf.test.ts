@@ -123,7 +123,7 @@ test("builds the capes config names, so their actions run", async () => {
 
 	const missing = await run(["greet", "ann"], bridge);
 	assert.equal(missing.code, 1);
-	assert.match(missing.err, /unknown action: greet\n[^]*greet-cape\n {2}not built: run `npx -y nosedive@dev seed`/);
+	assert.match(missing.err, /unknown action: greet\n[^]*greet-cape\n {2}not built: run `nosedive seed`/);
 
 	const commit = git(["rev-parse", "HEAD"], repo);
 	assert.match(ok(await run(["seed"], bridge)), new RegExp(`built cape greet-cape \\S+ \\(${commit.slice(0, 7)}\\): greet`));
@@ -141,7 +141,7 @@ test("builds the capes a root other than the primary wears, so they run there (s
 	writeFileSync(path, readFileSync(path, "utf8").replace(/\n---\n/, `\nlinks:\n  - .nosedive/repos/${id}.md:\n      rel: .cape\n---\n`));
 	git(["add", "-A"], bridge);
 	git(["commit", "-qm", "the docs root wears greet-cape"], bridge);
-	assert.match((await run(["--at", "docs", "greet", "ann"], bridge)).err, /greet-cape\n {2}not built: run `npx -y nosedive@dev seed`/);
+	assert.match((await run(["--at", "docs", "greet", "ann"], bridge)).err, /greet-cape\n {2}not built: run `nosedive seed`/);
 	const commit = git(["rev-parse", "HEAD"], repo);
 	assert.match(ok(await run(["seed"], bridge)), new RegExp(`built cape greet-cape \\S+ \\(${commit.slice(0, 7)}\\): greet`));
 	assert.match(ok(await run(["--at", "docs", "greet", "ann"], bridge)), /^hello ann [0-9a-f-]{36}$/);

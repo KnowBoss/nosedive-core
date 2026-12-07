@@ -196,7 +196,7 @@ export async function i01a1336a958f71c7beec4db3195c7966(argv: string[], ctx: Ctx
 }
 
 /** What to run when a worn cape is not built, or its build is older than its source. */
-export const SEED = "run `npx -y nosedive@dev seed`";
+export const SEED = "run `nosedive seed`";
 
 /**
  * Why an action no build provides may still be one: the worn cape whose source declares it, unbuilt or built before it was added,

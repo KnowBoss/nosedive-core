@@ -21,7 +21,7 @@ test("lists the actions of the capes config names under each cape, once built, f
 	const bridge = await tempBridge("launch-help-capes");
 	await registerRepo(bridge, "greet-cape", greetCapeRepo());
 	setCapes(bridge, ["greet-cape"]);
-	assert.match(ok(await run(["help"], bridge)), /\n\ngreet-cape\n {2}not built: run `npx -y nosedive@dev seed`\n/);
+	assert.match(ok(await run(["help"], bridge)), /\n\ngreet-cape\n {2}not built: run `nosedive seed`\n/);
 	ok(await run(["seed"], bridge));
 	const help = ok(await run(["help"], bridge));
 	assert.match(help, /\n\ngreet-cape\n {2}greet {2}Greets\n/, "no version: plain help is the agent surface");
@@ -182,7 +182,7 @@ test("an unknown action says to run seed when a worn cape is not built, naming n
 	const bridge = await tempBridge("launch-seed-hint");
 	await registerRepo(bridge, "greet-cape", greetCapeRepo());
 	setCapes(bridge, ["greet-cape"]);
-	const hint = "a worn cape is not built, so its actions are unknown (greet-cape): run `npx -y nosedive@dev seed`";
+	const hint = "a worn cape is not built, so its actions are unknown (greet-cape): run `nosedive seed`";
 	// No clone of greet-cape yet, as in a fresh clone of a hero: its actions cannot be read, so greet is as unknown as nope.
 	for (const name of ["nope", "greet"]) {
 		const result = await run([name], bridge);
@@ -208,14 +208,14 @@ test("an action a worn cape's source declares names that cape, unbuilt or built 
 	writeFileSync(join(dir, "kb", `${wave}.md`), `---\nkind: action\nid: ${wave}\nname: wave\ngist: "Waves"\nmeta:\n  usages:\n    - wave\n${CANONICAL}---\n\n# Wave\n`);
 	const stale = await run(["wave"], hero);
 	assert.equal(stale.code, 1);
-	assert.equal(stale.err, "nosedive: wave is an action of the greet cape, whose build is older than its source: run `npx -y nosedive@dev seed`");
+	assert.equal(stale.err, "nosedive: wave is an action of the greet cape, whose build is older than its source: run `nosedive seed`");
 
 	// A fresh clone has no build at all.
 	rmSync(join(hero, ".nosedive", "capes"), { recursive: true, force: true });
 	const unbuilt = await run(["greet", "ann"], hero);
 	assert.equal(unbuilt.code, 1);
-	assert.equal(unbuilt.err, "nosedive: greet is an action of the greet cape, which is not built: run `npx -y nosedive@dev seed`");
-	assert.match((await run(["nope"], hero)).err, /^nosedive: unknown action: nope\na worn cape is not built, so its actions are unknown \(greet\): run `npx -y nosedive@dev seed`\n\nUsage/);
+	assert.equal(unbuilt.err, "nosedive: greet is an action of the greet cape, which is not built: run `nosedive seed`");
+	assert.match((await run(["nope"], hero)).err, /^nosedive: unknown action: nope\na worn cape is not built, so its actions are unknown \(greet\): run `nosedive seed`\n\nUsage/);
 });
 
 test("pre-push.hook is silent with no ref updates and stays out of help", async () => {
