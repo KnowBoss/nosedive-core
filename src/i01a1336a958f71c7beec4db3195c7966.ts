@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import { basename, isAbsolute, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { i01a1335480147d0686528aee80f8ee34 as namespacedUuid } from "./i01a1335480147d0686528aee80f8ee34.ts";
 import { i01a1335482437c9eb145885f65f12aa1 as matchUsage } from "./i01a1335482437c9eb145885f65f12aa1.ts";
 import { i01a1337c825f7457b879d5c039ffeccd as findCape } from "./i01a1337c825f7457b879d5c039ffeccd.ts";
 import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge, insideWorkspace } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
-import { i01a141f869bf7f76b5bc81aa991ff9b9 as configuredCapes, providers } from "./i01a141f869bf7f76b5bc81aa991ff9b9.ts";
+import { i01a141f869bf7f76b5bc81aa991ff9b9 as configuredCapes, providers, type ConfiguredCape } from "./i01a141f869bf7f76b5bc81aa991ff9b9.ts";
 import { i01a14fb092177d36a478d40a47166c97 as gateUsage } from "./i01a14fb092177d36a478d40a47166c97.ts";
 import { i01a14fb79db47f8b94d5196027008697 as buildBase } from "./i01a14fb79db47f8b94d5196027008697.ts";
 import { i01a1335487e477549d84a6fc2c901bf6 as describeCapeSource } from "./i01a1335487e477549d84a6fc2c901bf6.ts";
@@ -164,7 +164,11 @@ export async function i01a1336a958f71c7beec4db3195c7966(argv: string[], ctx: Ctx
 				if (!found) throw new Error(`the ${cape.name} cape was built with ${name}, but its bundle has no such action`);
 			}
 		}
-		if (!found) throw new Error(`unknown action: ${name}\n\n${await renderActions(ctx, false)}`);
+		if (!found) {
+			const hint = seedHint(ctx, name, core);
+			if (hint?.cape) throw new Error(hint.text);
+			throw new Error(`unknown action: ${name}${hint ? `\n${hint.text}` : ""}\n\n${await renderActions(ctx, false)}`);
+		}
 		const { cape, docId, doc } = found;
 		if (gateUsage(doc.usages[0]?.text ?? "")) throw new Error(`${name} is a gate: \`nosedive ${doc.usages[0]!.text}\``);
 		// An action that takes its command line as it is reads its own --help.
@@ -188,6 +192,42 @@ export async function i01a1336a958f71c7beec4db3195c7966(argv: string[], ctx: Ctx
 		// --at holds for this command line only, as helm runs many in one process.
 		if (base === undefined) delete process.env.NOSEDIVE_AT;
 		else process.env.NOSEDIVE_AT = base;
+	}
+}
+
+/** What to run when a worn cape is not built, or its build is older than its source. */
+export const SEED = "run `npx -y nosedive@dev seed`";
+
+/**
+ * Why an action no build provides may still be one: the worn cape whose source declares it, unbuilt or built before it was added,
+ * else every worn cape that is not built, whose actions nothing can know yet.
+ */
+function seedHint(ctx: Ctx, name: string, core: Cape): { text: string; cape?: string } | undefined {
+	const bridge = findBridge(ctx.cwd);
+	let worn: ConfiguredCape[] = [];
+	try {
+		worn = bridge ? configuredCapes(bridge, core) : [];
+	} catch {
+		return undefined;
+	}
+	for (const cape of worn) {
+		// A repo cape's source is its clone under .nosedive, a local cape's where it lies; a fresh clone of a hero has no clone yet.
+		const dir = cape.build?.source ?? cape.repo?.dir ?? (cape.repo ? join(bridge!.dir, ".nosedive", "capes", "src", cape.repo.id) : undefined);
+		if (!dir || !existsSync(dir) || !declares(dir, name)) continue;
+		const why = cape.build ? "whose build is older than its source" : "which is not built";
+		return { cape: cape.name, text: `${name} is an action of the ${cape.name} cape, ${why}: ${SEED}` };
+	}
+	const unbuilt = worn.filter((cape) => !cape.build).map((cape) => cape.name);
+	if (unbuilt.length === 0) return undefined;
+	return { text: `${unbuilt.length === 1 ? "a worn cape is" : "worn capes are"} not built, so ${unbuilt.length === 1 ? "its" : "their"} actions are unknown (${unbuilt.join(", ")}): ${SEED}` };
+}
+
+/** Whether a cape's source declares a top-level action of that name. */
+function declares(dir: string, name: string): boolean {
+	try {
+		return Object.values(describeCapeSource(dir).docs).some((doc) => doc.top && doc.kind === "action" && doc.name === name && !gateUsage(doc.usages[0]?.text ?? ""));
+	} catch {
+		return false;
 	}
 }
 
@@ -299,7 +339,7 @@ export async function renderActions(ctx: Ctx, more: boolean): Promise<string> {
 		const build = cape.build;
 		const from = build ? (build.source ?? (build.ref || "trunk")) : "";
 		const header = build ? `${build.shortName ?? cape.name}${more ? ` ${build.version}\n  ${from} at ${build.commit.slice(0, 12)}, repo ${cape.repo?.id ?? "unregistered"}` : ""}` : cape.name;
-		groups.push([header, build ? rows : [["", "not built: run `nosedive seed`"]]]);
+		groups.push([header, build ? rows : [["", `not built: ${SEED}`]]]);
 	}
 	const width = Math.max(0, ...groups.flatMap(([, rows]) => rows.map(([name]) => name.length)));
 	const lines = groups.flatMap(([name, rows]) => [

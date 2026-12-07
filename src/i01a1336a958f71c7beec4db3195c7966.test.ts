@@ -1,19 +1,19 @@
 // launch
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, dirname } from "node:path";
 import { test } from "node:test";
 import { consoleCtx, i01a1336a958f71c7beec4db3195c7966 as launch, type Cape } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { i01a1335480147d0686528aee80f8ee34 as namespacedUuid } from "./i01a1335480147d0686528aee80f8ee34.ts";
 import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
-import { greetCapeRepo, kbOf, ok, registerRepo, run, setCapes, tempBridge, tempDir } from "../test/harness.ts";
+import { CANONICAL, greetCapeRepo, kbOf, ok, registerRepo, run, setCapes, tempBridge, tempDir } from "../test/harness.ts";
 
 test("lists core's top-level actions, never internal functions", async () => {
 	const out = ok(await run([], tempDir("launch-help")));
 	assert.match(out, /^Usage: nosedive \[--at <target>\] <action> \[<args>\]\n\ncore\n {2}crud {2}Reads, mints and edits kb docs\n {2}dock {2}Checks out a repo[^\n]*\n {2}mint {2}Prints new uuid v7 ids/);
 	assert.doesNotMatch(out, /\n {2}scaf /, "seed scaffolds now (seed-scaffolds-capes)");
-	assert.match(out, /\n {2}seed {2}Makes the current git repo a bridge/);
+	assert.match(out, /\n {2}seed {2}Makes the current git repo a hero/);
 	assert.doesNotMatch(out, /match-usage|launch/);
 });
 
@@ -21,7 +21,7 @@ test("lists the actions of the capes config names under each cape, once built, f
 	const bridge = await tempBridge("launch-help-capes");
 	await registerRepo(bridge, "greet-cape", greetCapeRepo());
 	setCapes(bridge, ["greet-cape"]);
-	assert.match(ok(await run(["help"], bridge)), /\n\ngreet-cape\n {2}not built: run `nosedive seed`\n/);
+	assert.match(ok(await run(["help"], bridge)), /\n\ngreet-cape\n {2}not built: run `npx -y nosedive@dev seed`\n/);
 	ok(await run(["seed"], bridge));
 	const help = ok(await run(["help"], bridge));
 	assert.match(help, /\n\ngreet-cape\n {2}greet {2}Greets\n/, "no version: plain help is the agent surface");
@@ -41,7 +41,7 @@ test("heads a cape in help by its short name, the name of its root doc, not its 
 test("--help lists an action's usages, each with its summary, and names --help --more", async () => {
 	const dir = tempDir("launch-action-help");
 	const help = ok(await run(["seed", "--help"], dir));
-	assert.equal(help, "Makes the current git repo a bridge, or brings an existing bridge's setup up to date\n\n  seed [--no-capes] [--root-kind <kind>] [--workspace] [--migrate] [--no-migrate]\n    Makes the current git repo a hero, or brings a seeded repo's setup up to date.\n\nnosedive seed --help --more for each usage's attributes and hash.");
+	assert.equal(help, "Makes the current git repo a hero, or brings an existing hero's setup up to date\n\n  seed [--no-capes] [--root-kind <kind>] [--workspace] [--migrate] [--no-migrate]\n    Makes the current git repo a hero, or brings a seeded repo's setup up to date.\n\nnosedive seed --help --more for each usage's attributes and hash.");
 });
 
 test("--help --more adds under each usage its @nosedive- attributes and hash, then the ## Usage section, and names the hash form", async () => {
@@ -176,6 +176,46 @@ test("refuses an unknown action, and an internal function by name", async () => 
 		assert.equal(result.code, 1);
 		assert.match(result.err, new RegExp(`^nosedive: unknown action: ${name}\n`));
 	}
+});
+
+test("an unknown action says to run seed when a worn cape is not built, naming none it cannot read (seed-hint)", async () => {
+	const bridge = await tempBridge("launch-seed-hint");
+	await registerRepo(bridge, "greet-cape", greetCapeRepo());
+	setCapes(bridge, ["greet-cape"]);
+	const hint = "a worn cape is not built, so its actions are unknown (greet-cape): run `npx -y nosedive@dev seed`";
+	// No clone of greet-cape yet, as in a fresh clone of a hero: its actions cannot be read, so greet is as unknown as nope.
+	for (const name of ["nope", "greet"]) {
+		const result = await run([name], bridge);
+		assert.equal(result.code, 1);
+		assert.ok(result.err.startsWith(`nosedive: unknown action: ${name}\n${hint}\n\nUsage: nosedive`), result.err);
+	}
+	ok(await run(["seed"], bridge));
+	const built = await run(["nope"], bridge);
+	assert.match(built.err, /^nosedive: unknown action: nope\n\nUsage: nosedive/, "every worn cape built: no hint");
+});
+
+test("an action a worn cape's source declares names that cape, unbuilt or built before it, and says to run seed (seed-hint)", async () => {
+	const hero = await tempBridge("launch-seed-hint-local");
+	ok(await run(["--at", "tools/greet", "seed", "--root-kind", "cape"], hero));
+	const dir = join(hero, "tools", "greet");
+	const fixture = greetCapeRepo();
+	for (const file of ["kb", "src"]) cpSync(join(fixture, file), join(dir, file), { recursive: true });
+	ok(await run(["pass", "--attach-cape", "tools/greet"], hero));
+	assert.match(ok(await run(["greet", "ann"], hero)), /^hello ann /);
+
+	// After a pull adds an action, the build predates it.
+	const wave = "01a25230-0000-7000-8000-000000000001";
+	writeFileSync(join(dir, "kb", `${wave}.md`), `---\nkind: action\nid: ${wave}\nname: wave\ngist: "Waves"\nmeta:\n  usages:\n    - wave\n${CANONICAL}---\n\n# Wave\n`);
+	const stale = await run(["wave"], hero);
+	assert.equal(stale.code, 1);
+	assert.equal(stale.err, "nosedive: wave is an action of the greet cape, whose build is older than its source: run `npx -y nosedive@dev seed`");
+
+	// A fresh clone has no build at all.
+	rmSync(join(hero, ".nosedive", "capes"), { recursive: true, force: true });
+	const unbuilt = await run(["greet", "ann"], hero);
+	assert.equal(unbuilt.code, 1);
+	assert.equal(unbuilt.err, "nosedive: greet is an action of the greet cape, which is not built: run `npx -y nosedive@dev seed`");
+	assert.match((await run(["nope"], hero)).err, /^nosedive: unknown action: nope\na worn cape is not built, so its actions are unknown \(greet\): run `npx -y nosedive@dev seed`\n\nUsage/);
 });
 
 test("pre-push.hook is silent with no ref updates and stays out of help", async () => {

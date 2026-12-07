@@ -38,7 +38,7 @@ export async function ib4959fbe2cef5f0ba22879fe0bbd5c00(argv: string[], ctx: Ctx
 		if (!build) unbuilt.push(name);
 		else if (!capes.some((cape) => cape.id === build.id)) capes.push(await loadCape(bridge.dir, build, core));
 	}
-	const missing = unbuilt.map((name) => `\n\n${name}\n  not built: run \`nosedive seed\`, until then its gates are missing`).join("");
+	const missing = unbuilt.map((name) => `\n\n${name}\n  not built: run \`npx -y nosedive@dev seed\`, until then its gates are missing`).join("");
 	const all = [core, ...capes];
 
 	// pass knows no sect itself: its gates' usages say what it takes.
