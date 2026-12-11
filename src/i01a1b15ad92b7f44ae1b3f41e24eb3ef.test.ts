@@ -20,12 +20,12 @@ const read = (dir: string, id: string) => readFileSync(join(dir, ".nosedive", "r
 
 test("an scp-style cloud remote becomes an ssh origin, and default-branch becomes trunk", () => {
 	const dir = repos("legacy-repo-meta", {
-		a: `  path: workspace/a-dir\n  default-branch: master\n  remotes:\n    cloud: ablcode@vs-ssh.visualstudio.com:v3/ablcode/Team/a\n  url: https://example.com/a\n`,
+		a: `  path: workspace/a-dir\n  default-branch: master\n  remotes:\n    cloud: org@vs-ssh.visualstudio.com:v3/org/Team/a\n  url: https://example.com/a\n`,
 	});
 	assert.deepEqual(legacyRepoMeta(dir, ctx), [join(dir, ".nosedive", "repos", "a.md")]);
 	assert.equal(
 		read(dir, "a"),
-		`---\nkind: repo\nid: a\nname: a\ngist: "A repo"\nmeta:\n  path: workspace/a-dir\n  remotes:\n    origin: ssh://ablcode@vs-ssh.visualstudio.com/v3/ablcode/Team/a\n  url: https://example.com/a\n  trunk: master\n---\n\n# a\n`,
+		`---\nkind: repo\nid: a\nname: a\ngist: "A repo"\nmeta:\n  path: workspace/a-dir\n  remotes:\n    origin: ssh://org@vs-ssh.visualstudio.com/v3/org/Team/a\n  url: https://example.com/a\n  trunk: master\n---\n\n# a\n`,
 	);
 	assert.ok(out.includes("legacy-repo-meta: rewrote 1 repo doc to core's origin and trunk"));
 	assert.deepEqual(legacyRepoMeta(dir, ctx), [], "running it again changes nothing");

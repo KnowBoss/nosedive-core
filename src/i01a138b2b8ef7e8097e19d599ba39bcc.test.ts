@@ -18,7 +18,7 @@ const cape = (kinds: Record<string, unknown>) => ({ ...core, owner: OWNER, name:
 test("checks against the acting repo's own kind, or a cape's by its spelling, and warns when none is declared", async () => {
 	const dir = await tempBridge("check-meta");
 	const capes = [core, cape({ task: { schema: closed } })];
-	assert.equal(checkMeta("tasks:task", { owner: "dan" }, findBridge(dir)!, capes), undefined);
+	assert.equal(checkMeta("tasks:task", { owner: "ada" }, findBridge(dir)!, capes), undefined);
 	assert.throws(() => checkMeta("tasks:task", { owner: 1, extra: true }, findBridge(dir)!, capes), /meta does not fit kind tasks:task:\n {2}meta must NOT have additional properties\n {2}\/owner must be string/);
 	assert.match(checkMeta("task", {}, findBridge(dir)!, capes)!, /no kind task is declared here/, "a bare kind is not found among the capes'");
 	ok(await run(["crud", "core:kind", "a task", "--name", "task", "--meta", "-"], dir, "schema:\n  type: object\n  additionalProperties: true\n"));
@@ -64,7 +64,7 @@ test("a doc's own meta is checked against its kind, and each scope entry's again
 	const capes = [core, cape({ task: { schema: closed } })];
 	const doc = (meta: unknown, scopes: unknown[]) => ({ fm: { kind: "task", meta, scopes }, path: join(kbOf(dir), "01a18e62-0000-7000-8000-0000000000aa.md"), repoDir: dir });
 	const named = { [OWNER]: { canonical: true } };
-	assert.deepEqual(checkDocMeta(doc({ owner: "dan" }, [named]), hero, capes), []);
+	assert.deepEqual(checkDocMeta(doc({ owner: "ada" }, [named]), hero, capes), []);
 	assert.throws(() => checkDocMeta(doc({ owner: 1 }, [named]), hero, capes), /meta does not fit kind 01a18e62-0000-7000-8000-000000000001:task/);
 	assert.deepEqual(checkDocMeta(doc({}, [named, { [hero.id!]: { meta: { x: 1 } } }]), hero, capes), [`no kind ${hero.id}:task is declared here; its meta is not checked`]);
 	assert.throws(() => checkDocMeta(doc({}, [named, { [OWNER]: { meta: { owner: 2 } } }]), hero, capes), /scopes repeat the key/);
