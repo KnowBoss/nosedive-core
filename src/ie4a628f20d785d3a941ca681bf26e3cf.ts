@@ -123,8 +123,6 @@ export function prePushGate(core: { version: string; url?: string; repoDir?: str
 /**
  * The managed pre-push shim, running the pilot's own pre-push first when there is one: the refs on stdin are read once and replayed into both.
  * A launcher since moved or removed refuses the push with what to do, not node's module-not-found error.
- *
- * @see kb/01a1e70b-f348-7494-b348-dd3fa36b7d6d.md
  */
 function prePushShim(pilotHook: string | undefined, gate: { command: string; launcher?: string }): string {
 	const guard = gate.launcher ? [`[ -f ${quote(gate.launcher)} ] || { printf 'nosedive: %s is gone; run nosedive seed to re-point this pre-push hook\\n' ${quote(gate.launcher)} >&2; exit 1; }`] : [];
@@ -142,9 +140,6 @@ function writeHook(path: string, body: string): void {
  * Places the pre-push hook in the git common dir's `nosedive-hooks` and points `core.hooksPath` at it, whatever hooks the pilot had.
  * The pilot's own pre-push runs first and its other hooks are re-exported, so claiming the path switches nothing off; managed hooks elsewhere, which git no longer reads, are removed.
  * Says so only when it moves `core.hooksPath` or removes a hook: re-pinning is housekeeping.
- *
- * @see kb/01a1e522-f8d9-7983-b155-3a34c9dfa305.md
- * @see kb/01a1e6a2-b6ee-773e-a671-b5c1393bf190.md
  */
 function placePrePushHook(top: string, ctx: Ctx): void {
 	const gitOut = (...args: string[]) => {
