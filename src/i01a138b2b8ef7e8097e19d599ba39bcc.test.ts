@@ -28,7 +28,7 @@ test("checks against the acting repo's own kind, or a cape's by its spelling, an
 test("kind resolves refs and participates in normal schema composition", async () => {
 	const dir = await tempBridge("check-meta-refs");
 	const hero = findBridge(dir)!;
-	const q = "01a17046-c550-7ef0-8503-6917ce9b65f2";
+	const q = "01a17046-0000-7000-8000-000000000001";
 	writeFileSync(join(kbOf(dir), `${q}.md`), `---\nkind: question\nid: ${q}\n---\n`);
 	const refs = cape({
 		decision: {
@@ -46,7 +46,7 @@ test("kind resolves refs and participates in normal schema composition", async (
 	assert.equal(check({ question: q, optional: null }), undefined);
 	assert.equal(check({ question: q, optional: q }), undefined);
 	assert.equal(check({ question: q.toUpperCase() }), undefined, "a quid in capitals is read as the lowercase one");
-	for (const value of ["../escape", "01a17046-c550-7ef0-8503-6917ce9b65f3", 42]) {
+	for (const value of ["../escape", "01a17046-0000-7000-8000-000000000002", 42]) {
 		assert.throws(() => check({ question: value }), /\/question/);
 	}
 	assert.throws(() => check({}), /required property 'question'/);
