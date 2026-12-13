@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep, posix } from "node:path";
 import { parse } from "yaml";
 import type { Ctx } from "./i01a1336a958f71c7beec4db3195c7966.ts";
@@ -11,7 +11,7 @@ import { i01a138b2b8ee703cab227b010f588b6a as locateKbDoc } from "./i01a138b2b8e
 import { i01a1335482f876d6808aec457f512e80 as readKbDoc } from "./i01a1335482f876d6808aec457f512e80.ts";
 import { scopeEntries } from "./i01a18e2a3b4b798d98068d4778a158e6.ts";
 import { cacheGit, cachePath, fetchCache, hasRelativeOrigin, origin, remoteKey, userDir } from "./i01a15baf13e27bd88dc880d4871f2210.ts";
-import { pathComponent } from "./i01a13c760de87562b4738946402010b8.ts";
+import { i01a13c760de87562b4738946402010b8 as checkoutPath, pathComponent } from "./i01a13c760de87562b4738946402010b8.ts";
 
 const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -23,19 +23,23 @@ type Plan = { name: string; repoId: string; at: string; cache: string; trunk: st
  * Checks a repo, or a feat's repos, out under the hero's docks.
  *
  * The `ref` is a quid, a git remote, or a repo doc's name, tried in that order. A hero or base repo is docked on its dock branch, any other read-only. Every dock is checked before any is moved, so a refusal moves none.
+ * With `--at workspace`, each repo goes into the hero's workspace instead, on the tree's branch or the one given (dock-into-workspace).
  *
  * @param ref What to dock: a repo or feat quid, a remote, or a repo name.
  * @param head A head to dock every repo read-only at, when given.
  * @param ctx Where it runs, and how it reads and prints.
+ * @param branch The branch to put each repo on in the workspace, when given.
  * @returns Nothing; it prints where it docked.
  * @nosedive-feat 01a1336b-c0b8-7cde-b7c6-285196062297
  */
-export async function i9dfd0b735ec95af1948f2b3311749c52(ref: string, head: string | undefined, ctx: Ctx): Promise<void> {
+export async function i9dfd0b735ec95af1948f2b3311749c52(ref: string, head: string | undefined, ctx: Ctx, branch?: string): Promise<void> {
 	const hero = heroOf(ctx);
 	const repos = reposOf(hero);
 
 	const found = find(hero, repos, ref);
 	const wanted = found.repo ? [{ doc: found.repo, workBranch: undefined }] : scoped(found.feat!, repos);
+	if (atWorkspace(hero)) return intoWorkspace(hero, wanted.map(({ doc }) => doc), { head, branch }, ctx);
+	if (branch !== undefined) throw new Error(`dock --branch puts repos on a branch in the hero's workspace: run it as nosedive --at workspace dock ${ref} --branch ${branch}`);
 	const ats = wanted.map(({ doc }) => dockPath(hero, doc));
 	if (!mayDock(hero)) {
 		let owners: Bridge[] | undefined;
@@ -169,6 +173,84 @@ function mayDock(hero: Bridge, idDockOnly = false): boolean {
 	const cacheHome = resolve(userDir(), "cache");
 	const legacyCache = same(dirname(common.text), cacheHome) && QUID.test(posix.basename(common.text.replace(/\\/g, "/"), ".git"));
 	return remote !== undefined && (same(common.text, cachePath(remote)) || legacyCache) && registeredWorktree(common.text, dir);
+}
+
+/** Whether the target `--at` names is the hero's workspace, which need not exist yet. */
+function atWorkspace(hero: Bridge): boolean {
+	if (hero.workspace === undefined || !process.env.NOSEDIVE_AT) return false;
+	if (existsSync(hero.targetDir) && existsSync(hero.workspace)) return same(hero.targetDir, hero.workspace);
+	const spelled = (path: string) => {
+		const text = resolve(path).replace(/\\/g, "/");
+		return process.platform === "win32" ? text.toLowerCase() : text;
+	};
+	return spelled(hero.targetDir) === spelled(hero.workspace);
+}
+
+/** One repo to check out in the workspace: where, from which cache, and on which branch. */
+type Placement = { name: string; repoId: string; at: string; cache: string; trunk: string; branch: string };
+
+/**
+ * Checks each repo out at `<workspace>/<name>` on one branch, so a hero's tree holds its spec and its code together (dock-into-workspace).
+ * Only the hero's main checkout, an official dock of it, or a worktree of either may: a thread tree is such a worktree. Every checkout is
+ * checked before any is made, and one already there on the branch is left as it is.
+ */
+function intoWorkspace(hero: Bridge, docs: RepoDoc[], { head, branch }: { head?: string; branch?: string }, ctx: Ctx): void {
+	const workspace = hero.workspace!;
+	if (head !== undefined) throw new Error(`a workspace dock is on a branch, so --head does not go with --at workspace: dock without --at to read a head`);
+	// A worktree's relative origins are read from the checkout it is a worktree of, so its repos share that checkout's caches.
+	const owner = mayDock(hero) ? hero : originBases(hero)[0];
+	if (!owner) throw new Error(`cannot dock into ${workspace} from ${hero.dir}: only the hero's main checkout, an official dock, or a worktree of either can`);
+	const on = branch ?? git(hero.dir, "symbolic-ref", "-q", "--short", "HEAD").text;
+	if (!on) throw new Error(`${hero.dir} is detached, so a workspace dock has no branch to be on: put it on a branch, or give --branch <branch>`);
+	must(git(hero.dir, "check-ref-format", "--branch", on), `${on} is no branch name`);
+	const placements = docs.map((doc): Placement => {
+		const name = String(doc.fm.name);
+		const at = checkoutPath(hero, name);
+		const { cache, trunk } = fetchCache(owner, doc, ctx);
+		return { name, repoId: String(doc.fm.id).toLowerCase(), at, cache, trunk, branch: on };
+	});
+	// Every checkout is checked before any is made, so a refusal makes none.
+	const refused = placements.flatMap(workspaceRefusal);
+	if (refused.length > 0) throw new Error(refused.join("\n"));
+	// As seed makes it: the workspace ignores everything in it, itself included, so nothing checked out there is committed to the tree.
+	mkdirSync(workspace, { recursive: true });
+	if (!existsSync(join(workspace, ".gitignore"))) writeFileSync(join(workspace, ".gitignore"), "*\n");
+	for (const each of placements) placeInWorkspace(each, ctx);
+}
+
+/** Why a repo cannot be checked out in the workspace on its branch, if it cannot. */
+function workspaceRefusal({ name, repoId, at, cache, branch }: Placement): string[] {
+	const registered = cacheGit(cache, "config", "--get", `branch.${branch}.nosediveRepo`);
+	if (registered.ok && registered.text.toLowerCase() !== repoId) return [`${branch} is already assigned to repo ${registered.text}: cannot dock ${name} on it`];
+	if (existsSync(at)) {
+		const common = git(at, "rev-parse", "--path-format=absolute", "--git-common-dir");
+		if (!common.ok || !same(common.text, cache) || !registeredWorktree(cache, at)) return [`${at} is there already and is no dock of ${name}: move it first`];
+		const on = git(at, "symbolic-ref", "-q", "HEAD");
+		if (!on.ok) return [`${at} is detached, not on ${branch}: move it first`];
+		return on.text === `refs/heads/${branch}` ? [] : [`${at} is on ${on.text.replace(/^refs\/heads\//, "")}, not on ${branch}: move it first`];
+	}
+	cacheGit(cache, "worktree", "prune");
+	const listed = cacheGit(cache, "worktree", "list", "--porcelain", "-z");
+	const holder = listed.ok ? listed.text.split("\0\0").find((record) => record.split("\0").includes(`branch refs/heads/${branch}`)) : undefined;
+	return holder ? [`${name}'s ${branch} is checked out at ${holder.split("\0", 1)[0]!.slice(9)} already: cannot check it out at ${at} too`] : [];
+}
+
+function placeInWorkspace({ name, repoId, at, cache, trunk, branch }: Placement, ctx: Ctx): void {
+	if (existsSync(at)) {
+		ctx.out(`${at}: on ${branch} at ${short(at)}, checked out already`);
+		return;
+	}
+	if (!cacheGit(cache, "rev-parse", "--verify", "-q", `refs/heads/${branch}`).ok) {
+		// The branch starts where origin has it, else at trunk, as hydrate starts a feat's.
+		const start = [`refs/remotes/origin/${branch}`, `refs/remotes/origin/${trunk}`].find((ref) => cacheGit(cache, "rev-parse", "--verify", "-q", ref).ok)!;
+		must(cacheGit(cache, "branch", "-q", "--no-track", branch, start), `cannot make ${branch} in ${name}'s cache`);
+	}
+	add(cache, at, name, [at, branch]);
+	// It tracks the branch of its name on origin, and says whose repo it is, as a dock branch does.
+	for (const [key, value] of Object.entries({ [`branch.${branch}.remote`]: "origin", [`branch.${branch}.merge`]: `refs/heads/${branch}`, [`branch.${branch}.nosediveRepo`]: repoId })) {
+		must(cacheGit(cache, "config", "--replace-all", key, value), `cannot configure ${key}`);
+	}
+	ctx.out(`${at}: on ${branch} at ${short(at)}`);
 }
 
 /** Docks a repo read-only at `commit` as dock does, but reports to stderr, for a caller whose stdout is something else. */
