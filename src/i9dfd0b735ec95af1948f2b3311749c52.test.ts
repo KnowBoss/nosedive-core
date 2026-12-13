@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { i9dfd0b735ec95af1948f2b3311749c52 as dock } from "./i9dfd0b735ec95af1948f2b3311749c52.ts";
-import { bareGit, commitAll, dockHero, git, registerRepo, run, tempDir } from "../test/harness.ts";
+import { bareGit, commitAll, dockHero, git, ok, registerRepo, run, tempDir } from "../test/harness.ts";
 
 const head = (dir: string) => git(["rev-parse", "HEAD"], dir);
 const detached = (dir: string) => assert.equal(git(["rev-parse", "--abbrev-ref", "HEAD"], dir), "HEAD");
@@ -451,4 +451,92 @@ test("leaves a writable dock of a base as it is, and says why, when it diverges 
 	assert.match(out.join("\n"), /cannot be fast-forwarded/);
 	assert.equal(readFileSync(join(at("docked"), "more.md"), "utf8"), "dirty\n");
 	assert.equal(git(["symbolic-ref", "--short", "HEAD"], at("docked")), `${heroId}/dock`);
+});
+
+/** A hero with a workspace in its config, and a thread tree: a worktree of its main checkout on a branch of its own. */
+function threadTree() {
+	const fixture = dockHero();
+	commitAll(fixture.hero, { ".nosedive/config.yaml": `${readFileSync(join(fixture.hero, ".nosedive/config.yaml"), "utf8")}workspace: ./workspace\n` });
+	const tree = join(tempDir("dock-thread"), "tree");
+	git(["worktree", "add", "-qb", "thread/one", tree], fixture.hero);
+	return { ...fixture, tree };
+}
+
+test("--at workspace docks a repo into a thread tree's workspace, made for it, on the tree's branch", async () => {
+	const { tree, ids, origins, at, cache } = threadTree();
+	const out = ok(await run(["--at", "workspace", "dock", "plain"], tree));
+	const dir = join(tree, "workspace", "plain");
+	assert.equal(out, `${dir}: on thread/one at ${git(["rev-parse", "--short", "HEAD"], dir)}`);
+	assert.equal(git(["symbolic-ref", "--short", "HEAD"], dir), "thread/one");
+	assert.equal(head(dir), head(origins.plain));
+	assert.equal(git(["config", "branch.thread/one.nosediveRepo"], dir), ids.plain);
+	assert.equal(git(["config", "branch.thread/one.merge"], dir), "refs/heads/thread/one");
+	assert.equal(bareGit(["config", "branch.thread/one.nosediveRepo"], cache(ids.plain)), ids.plain, "it is a worktree of the repo's cache");
+	assert.equal(readFileSync(join(tree, "workspace", ".gitignore"), "utf8"), "*\n");
+	assert.equal(git(["status", "--porcelain"], tree), "", "nothing in the workspace shows in the tree");
+	assert.equal(existsSync(at("plain")), false, "no dock is made outside the workspace");
+
+	const again = ok(await run(["--at", "workspace", "dock", "plain"], tree));
+	assert.match(again, /, checked out already$/);
+	assert.equal(head(dir), head(origins.plain));
+});
+
+test("--at workspace docks into a worktree of an official dock, as a thread tree of a docked hero is", async () => {
+	const { ids, origins, ctx, at, user } = dockHero();
+	const dataId = await registerRepo(origins.docked, "data", origins.plain);
+	commitAll(origins.docked, { ".nosedive/config.yaml": `${readFileSync(join(origins.docked, ".nosedive/config.yaml"), "utf8")}workspace: ./workspace\n` });
+	await dock(ids.docked, undefined, ctx);
+	const tree = join(user, "docks", "thread-owner", "tree");
+	mkdirSync(dirname(tree), { recursive: true });
+	git(["worktree", "add", "-qb", "thread/two", tree], at("docked"));
+	const dev = fileURLToPath(new URL("../scripts/dev.mjs", import.meta.url));
+	const result = spawnSync(process.execPath, [dev, "--at", "workspace", "dock", "data"], {
+		cwd: tree, env: { ...process.env, NOSEDIVE_HERO: tree }, encoding: "utf8",
+	});
+	assert.equal(result.status, 0, result.stderr);
+	const data = join(tree, "workspace", "data");
+	assert.equal(git(["symbolic-ref", "--short", "HEAD"], data), "thread/two");
+	assert.equal(head(data), head(origins.plain));
+	assert.equal(git(["config", "branch.thread/two.nosediveRepo"], data), dataId);
+});
+
+test("--at workspace refuses a tree that is no worktree of a main checkout or official dock, and a detached one", async () => {
+	const { ids, origins, ctx, at } = dockHero("cape");
+	await registerRepo(origins.docked, "data", origins.plain);
+	commitAll(origins.docked, { ".nosedive/config.yaml": `${readFileSync(join(origins.docked, ".nosedive/config.yaml"), "utf8")}workspace: ./workspace\n` });
+	await dock(ids.docked, undefined, ctx);
+	const stray = join(tempDir("dock-stray"), "tree");
+	git(["worktree", "add", "-qb", "thread/stray", stray], at("docked"));
+	const refused = await run(["--at", "workspace", "dock", "data"], stray);
+	assert.notEqual(refused.code, 0);
+	assert.match(refused.err, /cannot dock into .* only the hero's main checkout, an official dock, or a worktree of either can/);
+	assert.equal(existsSync(join(stray, "workspace")), false);
+
+	const { tree } = threadTree();
+	git(["checkout", "-q", "--detach"], tree);
+	const detachedTree = await run(["--at", "workspace", "dock", "plain"], tree);
+	assert.notEqual(detachedTree.code, 0);
+	assert.match(detachedTree.err, /is detached, so a workspace dock has no branch to be on: put it on a branch, or give --branch <branch>/);
+});
+
+test("--at workspace refuses a checkout there on another branch, or no checkout of the repo, checking out none", async () => {
+	const { tree, ids } = threadTree();
+	ok(await run(["--at", "workspace", "dock", "plain"], tree));
+	git(["checkout", "-q", "-b", "elsewhere"], join(tree, "workspace", "plain"));
+	const moved = await run(["--at", "workspace", "dock", ids.feat], tree);
+	assert.notEqual(moved.code, 0);
+	assert.match(moved.err, /workspace[\\/]plain is on elsewhere, not on thread\/one: move it first/);
+	assert.equal(existsSync(join(tree, "workspace", "docked")), false, "a refusal checks out none of a feat's repos");
+
+	mkdirSync(join(tree, "workspace", "docked"));
+	const occupied = await run(["--at", "workspace", "dock", "docked"], tree);
+	assert.match(occupied.err, /workspace[\\/]docked is there already and is no dock of docked: move it first/);
+});
+
+test("--at workspace goes only with dock when the workspace is not there yet, and --head not at all", async () => {
+	const { tree } = threadTree();
+	assert.match((await run(["--at", "workspace", "help"], tree)).err, /and workspace is none/);
+	const head = await run(["--at", "workspace", "dock", "plain", "--head", "main"], tree);
+	assert.match(head.err, /--head does not go with --at workspace/);
+	assert.equal(existsSync(join(tree, "workspace")), false);
 });
