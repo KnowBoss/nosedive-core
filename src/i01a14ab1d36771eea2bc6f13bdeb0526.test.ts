@@ -1,6 +1,6 @@
 // edit-kb-docs
 import assert from "node:assert/strict";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { i01a133588bcc7f8bae725ff70d8f6800 as updateKbDocField } from "./i01a133588bcc7f8bae725ff70d8f6800.ts";
@@ -138,6 +138,32 @@ test("an intent-to-add entry the user made for an empty or new doc is not taken 
 	assert.match(git(["show", `HEAD:${user}`], bridge), /nosedive's edit/);
 	assert.match(warnings.join("\n"), /committed.*left.*alone/i);
 	assert.ok(relative);
+});
+
+test("a doc whose stat data moved with its content unchanged follows the commit, so the next edit keeps it (#32)", async () => {
+	const bridge = await tempBridge("edit-docs-stale-stat");
+	const relative = ok(await run(["crud", "core:memo", "a"], bridge));
+	const path = join(bridge, relative);
+	// A chmod, setfacl or touch moves the file's stat data but not its bytes: the index entry no longer looks up to date.
+	utimesSync(path, new Date(2000, 0, 1), new Date(2000, 0, 1));
+	const warnings: string[] = [];
+	const first = editKbDocs(bridge, "test", undefined, (warning) => warnings.push(warning));
+	updateKbDocField(first, idOf(relative), "gist", () => "first edit");
+	first.commit();
+
+	assert.equal(warnings.join("\n"), "", "the files follow the commit");
+	assert.match(readFileSync(path, "utf8"), /gist: ["']?first edit/);
+	assert.equal(git(["status", "--porcelain", "--", relative], bridge), "", "the index and file are at HEAD");
+
+	const second = editKbDocs(bridge, "test", undefined, (warning) => warnings.push(warning));
+	updateKbDocField(second, idOf(relative), "name", () => "second-edit");
+	second.commit();
+
+	const head = git(["show", `HEAD:${relative}`], bridge);
+	assert.match(head, /gist: ["']?first edit/, "the second edit keeps the first");
+	assert.match(head, /name: ["']?second-edit/);
+	assert.equal(warnings.join("\n"), "");
+	assert.equal(git(["status", "--porcelain", "--", relative], bridge), "");
 });
 
 test("a mode change the user staged is never lost to the edit", async () => {
