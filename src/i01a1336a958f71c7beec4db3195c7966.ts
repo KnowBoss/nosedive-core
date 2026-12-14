@@ -5,7 +5,7 @@ import { i01a1335480147d0686528aee80f8ee34 as namespacedUuid } from "./i01a13354
 import { i01a1335482437c9eb145885f65f12aa1 as matchUsage } from "./i01a1335482437c9eb145885f65f12aa1.ts";
 import { i01a1337c825f7457b879d5c039ffeccd as findCape } from "./i01a1337c825f7457b879d5c039ffeccd.ts";
 import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge, insideWorkspace } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
-import { i01a141f869bf7f76b5bc81aa991ff9b9 as configuredCapes, providers, type ConfiguredCape } from "./i01a141f869bf7f76b5bc81aa991ff9b9.ts";
+import { COMMIT, i01a141f869bf7f76b5bc81aa991ff9b9 as configuredCapes, providers, type ConfiguredCape } from "./i01a141f869bf7f76b5bc81aa991ff9b9.ts";
 import { i01a14fb092177d36a478d40a47166c97 as gateUsage } from "./i01a14fb092177d36a478d40a47166c97.ts";
 import { i01a14fb79db47f8b94d5196027008697 as buildBase } from "./i01a14fb79db47f8b94d5196027008697.ts";
 import { i01a1335487e477549d84a6fc2c901bf6 as describeCapeSource } from "./i01a1335487e477549d84a6fc2c901bf6.ts";
@@ -337,7 +337,8 @@ export async function renderActions(ctx: Ctx, more: boolean): Promise<string> {
 			return [[name, more && standsFor.length > 0 ? `${gist} (in place of ${standsFor.map(shortOf).join(", ")}'s)` : gist]];
 		});
 		const build = cape.build;
-		const from = build ? (build.source ?? (build.ref || "trunk")) : "";
+		// Built from the ref the link follows, at its pin: a link whose own ref is a commit follows nothing, so it is just pinned.
+		const from = build ? (build.source ?? (COMMIT.test(cape.follow) ? "pinned" : cape.follow || "trunk")) : "";
 		const header = build ? `${build.shortName ?? cape.name}${more ? ` ${build.version}\n  ${from} at ${build.commit.slice(0, 12)}, repo ${cape.repo?.id ?? "unregistered"}` : ""}` : cape.name;
 		groups.push([header, build ? rows : [["", `not built: ${SEED}`]]]);
 	}
