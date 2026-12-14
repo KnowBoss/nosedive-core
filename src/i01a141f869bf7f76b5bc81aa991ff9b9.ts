@@ -6,7 +6,7 @@ import { i01a13354845c7253a55b60bba87285d8 as findKbDoc } from "./i01a13354845c7
 import { i01a1337d2c14754f9772dc22c1f2edfc as findRepoDoc } from "./i01a1337d2c14754f9772dc22c1f2edfc.ts";
 import { i01a1337c810a7456876b831d0c873396 as capeManifest, type CapeBuild } from "./i01a1337c810a7456876b831d0c873396.ts";
 
-const COMMIT = /^[0-9a-f]{40}$/;
+export const COMMIT = /^[0-9a-f]{40}$/;
 const QUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.md)?$/;
 
 export type ConfiguredCape = {
@@ -15,6 +15,8 @@ export type ConfiguredCape = {
 	name: string;
 	/** What builds use: the link's commit pin, else its branch, tag or commit; empty for the trunk. */
 	ref: string;
+	/** The link's own ref, the branch, tag or commit it follows past any pin; empty for the trunk. */
+	follow: string;
 	/** Its repo doc; undefined when the bridge has none it can clone from. */
 	repo?: { id: string; name: string; remote: string; dir?: string };
 	/** Its newest build for this core at that ref, if any. */
@@ -77,7 +79,7 @@ export function i01a141f869bf7f76b5bc81aa991ff9b9(bridge: Bridge, core: Cape): C
 			.filter((build) => build.repo === repo?.id && build.core === core.id && (COMMIT.test(ref) ? build.commit === ref : build.ref === ref))
 			.sort((a, b) => a.builtAt.localeCompare(b.builtAt))
 			.at(-1);
-		return { spec: follow ? `${name}@${follow}` : name, name, ref, repo, build };
+		return { spec: follow ? `${name}@${follow}` : name, name, ref, follow, repo, build };
 	});
 }
 

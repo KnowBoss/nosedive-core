@@ -7,7 +7,7 @@ import { consoleCtx, i01a1336a958f71c7beec4db3195c7966 as launch, type Cape } fr
 import { i01a1335480147d0686528aee80f8ee34 as namespacedUuid } from "./i01a1335480147d0686528aee80f8ee34.ts";
 import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
-import { CANONICAL, greetCapeRepo, kbOf, ok, registerRepo, run, setCapes, tempBridge, tempDir } from "../test/harness.ts";
+import { CANONICAL, git, greetCapeRepo, kbOf, ok, registerRepo, run, setCapes, tempBridge, tempDir } from "../test/harness.ts";
 
 test("lists core's top-level actions, never internal functions", async () => {
 	const out = ok(await run([], tempDir("launch-help")));
@@ -27,6 +27,23 @@ test("lists the actions of the capes config names under each cape, once built, f
 	assert.match(help, /\n\ngreet-cape\n {2}greet {2}Greets\n/, "no version: plain help is the agent surface");
 	assert.match(ok(await run(["--help", "--more"], bridge)), /\n\ngreet-cape \S+\n {2}trunk at [0-9a-f]{12}, repo [0-9a-f-]{36}\n {2}greet {2}Greets\n/);
 	assert.doesNotMatch(help, /not built/);
+});
+
+test("--help --more names a cape pinned to a commit by the ref its link follows, at the pin, never the pin twice", async () => {
+	const bridge = await tempBridge("launch-help-pinned");
+	const repo = greetCapeRepo();
+	const id = await registerRepo(bridge, "greet-cape", repo);
+	git(["add", "-A"], bridge);
+	git(["commit", "-qm", "register greet-cape"], bridge);
+	const pin = git(["rev-parse", "HEAD"], repo);
+	ok(await run(["pass", "--attach-cape", id], bridge));
+	ok(await run(["seed"], bridge));
+	assert.match(ok(await run(["--help", "--more"], bridge)), new RegExp(`\\n\\ngreet-cape \\S+\\n {2}trunk at ${pin.slice(0, 12)}, repo ${id}\\n`), "a pin following no ref follows the trunk");
+	ok(await run(["pass", "--attach-cape", id, "--ref", "main"], bridge));
+	ok(await run(["seed"], bridge));
+	const more = ok(await run(["--help", "--more"], bridge));
+	assert.match(more, new RegExp(`\\n\\ngreet-cape \\S+\\n {2}main at ${pin.slice(0, 12)}, repo ${id}\\n`));
+	assert.doesNotMatch(more, new RegExp(pin), "the pin is not shown in full");
 });
 
 test("heads a cape in help by its short name, the name of its root doc, not its repo's", async () => {
