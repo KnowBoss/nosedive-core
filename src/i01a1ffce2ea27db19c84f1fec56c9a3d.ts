@@ -270,6 +270,9 @@ function apply(step: Step, command: string, tracking: boolean): Pick<Refusal, "k
 		}
 	}
 	if (afterMoves) {
+		// read-tree trusts the index's stat data, so a file whose stat moved (chmod, setfacl, touch) with its bytes unchanged
+		// would be refused as not up to date. A refresh rewrites only the stat data of entries whose bytes still match.
+		git(step.dir, ["update-index", "-q", "--refresh"]);
 		const read = git(step.dir, ["read-tree", "-m", "-u", files.from, files.to]);
 		if (!read.ok) {
 			// Git refused, as it does when an affected entry or file differs from `from`, mode included: nothing more is changed, the
