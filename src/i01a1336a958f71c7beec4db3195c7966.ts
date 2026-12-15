@@ -11,7 +11,7 @@ import { i01a14fb79db47f8b94d5196027008697 as buildBase } from "./i01a14fb79db47
 import { i01a1335487e477549d84a6fc2c901bf6 as describeCapeSource } from "./i01a1335487e477549d84a6fc2c901bf6.ts";
 import { i01a204bc1c1c7395b331c57a3a342b05 as legacyHeroGuard } from "./i01a204bc1c1c7395b331c57a3a342b05.ts";
 import { i01a13a6aba3a763595bd67a4ee4d47bf as findRoot } from "./i01a13a6aba3a763595bd67a4ee4d47bf.ts";
-import { selectRoot } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
+import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig, selectRoot } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
 import type { Bridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import type { EditedDoc, KbEdit } from "./i01a14ab1d36771eea2bc6f13bdeb0526.ts";
 
@@ -112,7 +112,7 @@ export async function i01a1336a958f71c7beec4db3195c7966(argv: string[], ctx: Ctx
 	try {
 		// Git invokes this before hero lookup, including from linked worktrees.
 		if (argv[0] === "pre-push.hook") {
-			await checkPushSubjects(argv[2], ctx);
+			await checkPushSubjects(argv[1], argv[2], ctx);
 			return 0;
 		}
 		// A workspace checkout is never a hero, so nothing acts on one by running inside it.
@@ -246,11 +246,15 @@ export function consoleCtx(capes: Cape[]): Ctx {
 	};
 }
 
-/** Reject temporary CRUD subjects in the commit range of each update Git passes on stdin. */
-async function checkPushSubjects(destination: string | undefined, ctx: Ctx): Promise<void> {
+/**
+ * Reject temporary CRUD subjects in the commit range of each update Git passes on stdin. In a hero, also reject a local
+ * branch of another name pushed to the trunk.
+ */
+async function checkPushSubjects(remote: string | undefined, destination: string | undefined, ctx: Ctx): Promise<void> {
 	const git = (args: string[], input?: string) => spawnSync("git", ["--no-replace-objects", ...args], {
 		cwd: ctx.cwd, encoding: "utf8", input,
 	});
+	const trunks = heroTrunks(remote, ctx.cwd, git);
 	// Consult the push URL once when Git supplies no usable old commit. Tracking
 	// refs may be stale or describe a different server. If lookup fails, scan all history.
 	let published: string | undefined;
@@ -274,12 +278,19 @@ async function checkPushSubjects(destination: string | undefined, ctx: Ctx): Pro
 	}
 	for (const line of (await ctx.stdin()).split(/\r?\n/)) {
 		if (!line.trim()) continue;
-		const update = /^\S+ ([0-9a-f]+) (\S+) ([0-9a-f]+)$/.exec(line);
+		const update = /^(\S+) ([0-9a-f]+) (\S+) ([0-9a-f]+)$/.exec(line);
 		if (!update) throw new Error("invalid ref update from Git's pre-push hook");
-		const localOid = update[1]!;
-		const remoteRef = update[2]!;
-		const remoteOid = update[3]!;
+		const localRef = update[1]!;
+		const localOid = update[2]!;
+		const remoteRef = update[3]!;
+		const remoteOid = update[4]!;
 		if (/^0+$/.test(localOid)) continue;
+		// push.default=upstream sends a branch to whatever it tracks, so a branch of another name tracking the trunk lands on it.
+		if (trunks.includes(remoteRef) && localRef.startsWith("refs/heads/") && localRef !== remoteRef) {
+			const branch = localRef.slice("refs/heads/".length);
+			const trunk = remoteRef.slice("refs/heads/".length);
+			throw new Error(`push to ${remoteRef} blocked: the local branch ${branch} would land on the trunk ${trunk} (a branch that tracks ${trunk} pushes there under push.default=upstream).\nPush it to its own name: git push -u ${remote ?? "origin"} HEAD:refs/heads/${branch}`);
+		}
 		const localTip = git(["rev-parse", "--verify", "--quiet", `${localOid}^{commit}`]);
 		if (localTip.status !== 0) {
 			// A tag can point to a tree or blob, which introduces no commits.
@@ -298,6 +309,24 @@ async function checkPushSubjects(destination: string | undefined, ctx: Ctx): Pro
 			throw new Error(`push to ${remoteRef} blocked by crud: commit subjects:\n${blocked.join("\n")}\nRewrite them as feat(<name>): <commit-gist> before pushing.`);
 		}
 	}
+}
+
+/**
+ * The remote refs a local branch of another name may not be pushed to: the trunk, when the checkout is a hero's (its config
+ * names a workspace), else none. The trunk is the branch the remote's HEAD names, as last fetched, else main and master.
+ */
+function heroTrunks(remote: string | undefined, cwd: string, git: (args: string[]) => { status: number | null; stdout: string }): string[] {
+	let hero = false;
+	try {
+		hero = readRepoConfig(cwd)?.workspace !== undefined;
+	} catch {
+		// A config nosedive can't read is no hero's to guard; the push goes on as it would without the hook.
+	}
+	if (!hero) return [];
+	const prefix = `refs/remotes/${remote}/`;
+	const head = remote ? git(["symbolic-ref", "--quiet", `${prefix}HEAD`]) : undefined;
+	const named = head?.status === 0 ? head.stdout.trim() : "";
+	return named.startsWith(prefix) ? [`refs/heads/${named.slice(prefix.length)}`] : ["refs/heads/main", "refs/heads/master"];
 }
 
 function findAction(capes: Cape[], name: string) {
