@@ -559,6 +559,39 @@ test("seeded pre-push blocks outgoing crud: subjects on branches and tags", asyn
 	assert.equal(deletion.status, 0, deletion.stderr);
 });
 
+test("in a hero a branch of another name may not push to the trunk, as push.default=upstream would (pre-push-upstream-trap)", async () => {
+	const dir = gitRepo("seed-hook-upstream");
+	const remote = posix(tempDir("seed-hook-upstream-remote"));
+	git(["init", "--bare", "-q", remote], dir);
+	git(["remote", "add", "origin", remote], dir);
+	ok(await run(["seed", "--workspace"], dir));
+	const push = (...args: string[]) => spawnSync("git", ["push", ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NOSEDIVE_HERO: remote } });
+	const tip = (ref: string) => git(["--git-dir", remote, "rev-parse", ref], dir);
+	const trunk = push("-q", "origin", "main");
+	assert.equal(trunk.status, 0, trunk.stderr);
+	const published = tip("main");
+	git(["fetch", "-q", "origin"], dir);
+	git(["checkout", "-q", "-b", "work", "--track", "origin/main"], dir);
+	git(["config", "push.default", "upstream"], dir);
+	git(["commit", "--allow-empty", "-qm", "feat(kb): an ordinary change"], dir);
+	const trap = push();
+	assert.equal(trap.status, 1, trap.stderr);
+	assert.ok(trap.stderr.includes("push to refs/heads/main blocked: the local branch work would land on the trunk main (a branch that tracks main pushes there under push.default=upstream).\nPush it to its own name: git push -u origin HEAD:refs/heads/work"), trap.stderr);
+	assert.equal(tip("main"), published, "the trunk did not move");
+	const own = push("-q", "-u", "origin", "HEAD:refs/heads/work");
+	assert.equal(own.status, 0, own.stderr);
+	const byCommit = push("-q", "origin", "HEAD:refs/heads/main");
+	assert.equal(byCommit.status, 0, byCommit.stderr);
+
+	// The remote's HEAD, as last fetched, names the trunk.
+	git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"], dir);
+	const develop = push("origin", "work:refs/heads/develop");
+	assert.equal(develop.status, 1, develop.stderr);
+	assert.match(develop.stderr, /the local branch work would land on the trunk develop/);
+	const main = push("-q", "origin", "work:refs/heads/main");
+	assert.equal(main.status, 0, "main is no trunk then");
+});
+
 test("seeded pre-push checks the push URL and ignores stale tracking refs", async () => {
 	const dir = gitRepo("seed-hook-push-url");
 	const fetchRemote = posix(tempDir("seed-hook-fetch-remote"));
