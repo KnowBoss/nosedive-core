@@ -131,8 +131,8 @@ const commonDir = (dir: string) => git(["rev-parse", "--path-format=absolute", "
 const slashed = (path: string) => path.replace(/\\/g, "/").toLowerCase();
 
 test("spells a remote one way however it is written", () => {
-	const key = remoteKey("https://github.com/KnowBoss/nosedive-dev.git");
-	for (const spelling of ["git@github.com:KnowBoss/nosedive-dev.git", "git@GitHub.com:KnowBoss/nosedive-dev", "ssh://git@github.com/KnowBoss/nosedive-dev", "https://github.com/KnowBoss/nosedive-dev/"]) {
+	const key = remoteKey("https://github.com/KnowBoss/nosedive-hero.git");
+	for (const spelling of ["git@github.com:KnowBoss/nosedive-hero.git", "git@GitHub.com:KnowBoss/nosedive-hero", "ssh://git@github.com/KnowBoss/nosedive-hero", "https://github.com/KnowBoss/nosedive-hero/"]) {
 		assert.equal(remoteKey(spelling), key, spelling);
 	}
 	assert.notEqual(remoteKey("https://github.com/KnowBoss/nosedive"), key);

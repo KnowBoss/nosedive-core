@@ -17,11 +17,11 @@ test("sets, then removes, one field, which later updates in the same edit see", 
 	git(["commit", "-qm", "doc"], bridge);
 
 	const edit = editKbDocs(bridge, "test");
-	updateKbDocField(edit, ID, "owner", () => "dan");
+	updateKbDocField(edit, ID, "owner", () => "ada");
 	updateKbDocField(edit, ID, "owner", (owner) => `${String(owner)} and sam`);
 	assert.equal(readFileSync(join(bridge, path), "utf8"), `---\nkind: memo\nid: ${ID}\nname: fielded\n---\n`, "nothing is written before the commit");
 	assert.deepEqual(edit.commit(), [path]);
-	assert.match(readFileSync(join(bridge, path), "utf8"), /\nowner: dan and sam\n---/);
+	assert.match(readFileSync(join(bridge, path), "utf8"), /\nowner: ada and sam\n---/);
 
 	const removal = editKbDocs(bridge, "test");
 	updateKbDocField(removal, ID, "owner", () => undefined);

@@ -11,10 +11,10 @@ import { kbOf, registerRepo, tempBridge } from "../test/harness.ts";
 test("finds a repo by name, resolving a relative origin against the bridge", async () => {
 	const dir = await tempBridge("find-repo-doc");
 	const id = await registerRepo(dir, "greet-cape", "../elsewhere");
-	await registerRepo(dir, "cloud-cape", "https://github.com/sycdan/nosedive-core.git");
+	await registerRepo(dir, "cloud-cape", "https://github.com/example/nosedive-core.git");
 	const bridge = findBridge(dir)!;
 	assert.deepEqual(findRepoDoc(bridge, "greet-cape"), { id, name: "greet-cape", remote: join(dir, "..", "elsewhere") });
-	assert.equal(findRepoDoc(bridge, "cloud-cape").remote, "https://github.com/sycdan/nosedive-core.git");
+	assert.equal(findRepoDoc(bridge, "cloud-cape").remote, "https://github.com/example/nosedive-core.git");
 });
 
 test("refuses an unknown repo, and one with no origin", async () => {

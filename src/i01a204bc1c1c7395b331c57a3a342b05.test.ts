@@ -26,7 +26,7 @@ const POWERSHELL_SAFE = new Set([
 	"help", "--help", "--more", "crud", "pass", "no-such-action", "seed", "--no-capes", "memo", "mint", "next", "dock", "scratch", "jump", "land", "pack", "bail", "--reason", "trial",
 	"work:jump", "core:seed", "record.repo", "record.dive", "--feat", "add-a-hello-note", "--gist", "Second", "--brief", "preflight", "list-dives", "--at", "kb", "x", "--drop", BACKLOG,
 	"./kb/sub", "./not-there-yet", "./workspace/scratch", "./workspace/inner", "--meta:k=v", "--meta:feat=abc", "kb/x.md", "A-B", "a:b", "a.b", "x_y", "--at=x", "--k=v", "./", "../x", "../x/y.z", ".", "..", "true", "false", "null",
-	"if", "function", "01a205fc-9f4a-7578-9ba5-ca524f8f269f",
+	"if", "function", "01a205fc-0000-7000-8000-000000000001",
 ]);
 
 /** What a command line holding a line break gets at the root on Windows (legacy-line-windows-newline): no npx line, and the argument npx's cmd.exe launch would cut. */
@@ -130,7 +130,7 @@ test("the refusal's lines are verbatim", async () => {
 	const both = (args: string) => `${TO_RUN}\n  cd '${dir}' && npx -y nosedive@2026.9.18${args}\nor in PowerShell:\n  Set-Location -LiteralPath '${dir}'; npx -y nosedive@2026.9.18${args}`;
 	assert.equal(await at([]), both(""));
 	assert.equal(await at(["seed", "--no-capes"]), both(" seed --no-capes"));
-	assert.equal(await at(["crud", "--meta:feat=a/b", "./kb/sub", "01a205fc-9f4a-7578-9ba5-ca524f8f269f"]), both(" crud --meta:feat=a/b ./kb/sub 01a205fc-9f4a-7578-9ba5-ca524f8f269f"));
+	assert.equal(await at(["crud", "--meta:feat=a/b", "./kb/sub", "01a205fc-0000-7000-8000-000000000001"]), both(" crud --meta:feat=a/b ./kb/sub 01a205fc-0000-7000-8000-000000000001"));
 	// A bash line alone, and why there is no other.
 	const bashOnly = (args: string) => `${TO_RUN}\n  cd '${dir}' && npx -y nosedive@2026.9.18${args}\n${NO_POWERSHELL}`;
 	assert.equal(await at(["crud", "memo", "one two"]), bashOnly(" crud memo 'one two'"));
@@ -139,7 +139,7 @@ test("the refusal's lines are verbatim", async () => {
 		assert.equal(await at(["jump", arg]), bashOnly(` jump ${quoted}`), `jump ${JSON.stringify(arg)}`);
 	}
 	// What is left of the safe set: words, options, relative paths and hyphenated ids go bare in both.
-	for (const arg of ["seed", "A-b_c.d:e=f/g", "--no-capes", "--meta:k=v", "--at=x", ".", "..", "./", "../x", "./a/b.c", "0e12-1", "01a205fc-9f4a-7578-9ba5-ca524f8f269f"]) {
+	for (const arg of ["seed", "A-b_c.d:e=f/g", "--no-capes", "--meta:k=v", "--at=x", ".", "..", "./", "../x", "./a/b.c", "0e12-1", "01a205fc-0000-7000-8000-000000000001"]) {
 		assert.equal(await at(["jump", arg]), both(` jump ${arg}`), arg);
 	}
 	// The root is quoted, in each shell its own way, whatever it holds.
@@ -261,7 +261,7 @@ test("printed lines, pasted through the real npx into bash, Windows PowerShell a
 	if (!withStub(plain)) return t.skip("npm is not here");
 	withStub(odd);
 	const safe: string[][] = [
-		[], ["seed"], ["seed", "--no-capes"], ["--at", "./kb/sub", "seed"], ["crud", "memo", "--meta:feat=abc"], ["jump", "01a205fc-9f4a-7578-9ba5-ca524f8f269f"], ["dock", "../x"], ["list-dives"],
+		[], ["seed"], ["seed", "--no-capes"], ["--at", "./kb/sub", "seed"], ["crud", "memo", "--meta:feat=abc"], ["jump", "01a205fc-0000-7000-8000-000000000001"], ["dock", "../x"], ["list-dives"],
 		["a.b", "kb/x.md", "A-B", "a:b", "x_y", "--at=x", "--k=v", "./", "../x/y.z", ".", ".."], ["true", "false", "null", "if", "function", "work:jump"],
 	];
 	// Each is an argument PowerShell or npx.ps1 changes or drops, or reads as a number or an operator, so no PowerShell line is given for it; bash passes all of them as they are.

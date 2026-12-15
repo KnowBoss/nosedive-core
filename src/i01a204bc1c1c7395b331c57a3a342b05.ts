@@ -7,7 +7,7 @@ const SEPTEMBER = "2026.9.18";
 
 /**
  * Whether `dir`'s `.nosedive/config.yaml` names a `backlog` and no `roots`, as legacy-capes tests it.
- * A config that is not a regular file, or cannot be read or parsed, is no match; it is opened only when it is a regular file, whatever its size, as core's own config reader does next. @see kb/01a20631-d3aa-790f-8fa8-88d8aea020ee.md
+ * A config that is not a regular file, or cannot be read or parsed, is no match; it is opened only when it is a regular file, whatever its size, as core's own config reader does next.
  */
 function isSeptemberConfig(dir: string): boolean {
 	try {
@@ -47,7 +47,7 @@ const BASH_PLAIN = /^[\w./:-][\w./:@=-]*$/;
 
 /**
  * What npx's cmd.exe launch of a package on Windows does not hand over unchanged, whatever shell the line is pasted in: a newline cuts the command line there and a carriage return is dropped.
- * Observed with npm 11 for each of U+0001 to U+007F and a sample beyond; no other character changed. @see kb/01a20622-90a9-733d-9bcb-aca009dc4338.md
+ * Observed with npm 11 for each of U+0001 to U+007F and a sample beyond; no other character changed.
  */
 const CMD_CUTS = /[\r\n]/;
 
@@ -57,7 +57,7 @@ const powershellPath = (path: string) => `'${path.replace(/['‘’‚‛]/g, "$
 /**
  * What the real npx.ps1 hands to nosedive unchanged under Windows PowerShell 5.1 and pwsh when typed bare, and a little less: a word, an option (two hyphens), a relative path of `.` and `..`,
  * or a hyphenated id such as a uuid. Never an empty argument, a quote, a bare `--`, a single hyphen, a number or an operator, nor any of `,` `@` `$` `;` `&` `|` `~` `{` `(` `<` `#` `` ` ``
- * or a space, which PowerShell reads for itself or npx.ps1 loses. @see kb/01a205f6-1f86-7182-9b37-fd3c1a2badb7.md
+ * or a space, which PowerShell reads for itself or npx.ps1 loses.
  */
 const POWERSHELL_PLAIN = [/^[A-Za-z][\w.:=/-]*$/, /^--[A-Za-z][\w.:=/-]*$/, /^\.{1,2}(?:\/[\w.:=-]+)*\/?$/, /^(?=.*[a-f])\d[0-9a-f]*(?:-[0-9a-f]+)+$/i];
 const passesPowershell = (arg: string) => POWERSHELL_PLAIN.some((plain) => plain.test(arg));

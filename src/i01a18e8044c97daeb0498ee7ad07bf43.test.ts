@@ -53,7 +53,7 @@ test("declares one open kind for a legacy name across all roots, listing the met
 	const dir = await tempBridge("canonical-kinds-legacy");
 	const home = kbOf(dir);
 	const away = addRoot(dir, "away");
-	const one = legacy(home, "feat", "meta:\n  owner: dan\n");
+	const one = legacy(home, "feat", "meta:\n  owner: ada\n");
 	const two = legacy(away, "feat", "meta:\n  priority: 3\n  owner: ann\n");
 	const before = [read(home, one), read(away, two)];
 	const kinds = kindDocs(dir).length;
@@ -67,7 +67,7 @@ test("declares one open kind for a legacy name across all roots, listing the met
 	assert.deepEqual(kind.meta, { schema: { type: "object" } }, "open");
 	assert.match(minted[0]!, /\n## Drop when\n\nNot yet defined: ask the pilot\.\n$/, "not durable, by a Drop when the pilot is to fill in");
 	assert.match(minted[0]!, /Pilot: say what feat is for/);
-	assert.match(minted[0]!, /^- `owner`: `"dan"`$/m, "the first sample seen");
+	assert.match(minted[0]!, /^- `owner`: `"ada"`$/m, "the first sample seen");
 	assert.match(minted[0]!, /^- `priority`: `3`$/m, "a field only the other root's doc has");
 	assert.equal(changed.some((path) => path.includes(".nosedive")), true);
 	assert.match(said.join("\n"), /declared kind feat here, open, for 2 docs/);

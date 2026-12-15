@@ -18,12 +18,12 @@ test("merge-patches meta from stdin or a file, changing only that field, and com
 	const id = path.replace(/^.*\/|\.md$/g, "");
 	const before = readFileSync(join(bridge, path), "utf8");
 
-	ok(await run(["crud", id, "--meta", "-"], bridge, "owner: dan\nstate: open\n"));
+	ok(await run(["crud", id, "--meta", "-"], bridge, "owner: ada\nstate: open\n"));
 	writeFileSync(join(bridge, "patch.yaml"), "state: null\n");
 	ok(await run(["crud", id, "--meta=patch.yaml"], bridge));
 
 	const after = readFileSync(join(bridge, path), "utf8");
-	assert.equal(after, before.replace("---\n\n#", "meta:\n  owner: dan\n---\n\n#"));
+	assert.equal(after, before.replace("---\n\n#", "meta:\n  owner: ada\n---\n\n#"));
 	assert.equal(git(["log", "-1", "--format=%s"], bridge), "crud: meta");
 });
 
@@ -51,7 +51,7 @@ test("refuses meta its kind's schema forbids, and edits docs in workspace repos"
 	const refused = await run(["crud", id, "--meta", "-"], bridge, "bogus: 1\n");
 	assert.equal(refused.code, 1);
 	assert.match(refused.err, /meta does not fit kind task:\n {2}meta must NOT have additional properties/);
-	ok(await run(["crud", id, "--meta", "-"], bridge, "owner: dan\n"));
+	ok(await run(["crud", id, "--meta", "-"], bridge, "owner: ada\n"));
 
 	const repo = checkedOut(bridge, "other");
 	const there = ok(await run(["--at", "workspace/other/kb", "crud", "core:memo", "over", "there"], bridge));
@@ -79,7 +79,7 @@ test("meta of a doc whose holder is no seeded repo goes in an entry for this rep
 	const loose = checkedOut(bridge, "loose");
 	const id = "01a18e62-0000-7000-8000-0000000000e1";
 	const path = commitDoc(loose, id, "");
-	const refused = await run(["crud", id, "--meta", "-"], bridge, "owner: dan\n");
+	const refused = await run(["crud", id, "--meta", "-"], bridge, "owner: ada\n");
 	assert.match(refused.err, /the schema of kind idea is not on any branch of its owner's origin: land or push it first/);
 	assert.doesNotMatch(readFileSync(path, "utf8"), /scopes/);
 
@@ -91,9 +91,9 @@ test("meta of a doc whose holder is no seeded repo goes in an entry for this rep
 	const hero = findBridge(bridge)!;
 	const kind = findKind("idea", hero, [core])!;
 	const version = versionOf(kind);
-	ok(await run(["crud", id, "--meta", "-"], bridge, "owner: dan\n"));
+	ok(await run(["crud", id, "--meta", "-"], bridge, "owner: ada\n"));
 	const text = readFileSync(path, "utf8");
-	assert.ok(text.includes(`\nscopes:\n  - ${hero.id}:\n      version: ${version}\n      schema: ${digestOf(kind)}\n      meta:\n        owner: dan\n---\n`), text);
+	assert.ok(text.includes(`\nscopes:\n  - ${hero.id}:\n      version: ${version}\n      schema: ${digestOf(kind)}\n      meta:\n        owner: ada\n---\n`), text);
 	assert.doesNotMatch(text, /\nmeta:/, "the root's meta is the holder's, and nobody here owns it");
 	assert.match((await run(["crud", id, "--meta", "-"], bridge, "bogus: 1\n")).err, /meta does not fit kind idea:\n {2}meta must NOT have additional properties/);
 
@@ -122,7 +122,7 @@ test("a doc in a seeded workspace repo has its kind and meta read in that repo's
 	// The hero declares an idea but no thing; the checkout declares a thing but no idea.
 	writeFileSync(path, readFileSync(path, "utf8").replace("kind: idea", "kind: thing"));
 	git(["commit", "-qam", "a thing"], checkout);
-	assert.match((await run(["crud", id, "--meta", "-"], bridge, "owner: dan\n")).err, /meta does not fit kind thing:\n {2}meta must NOT have additional properties/);
+	assert.match((await run(["crud", id, "--meta", "-"], bridge, "owner: ada\n")).err, /meta does not fit kind thing:\n {2}meta must NOT have additional properties/);
 	ok(await run(["crud", id, "--meta", "-"], bridge, "a: x\n"));
 	assert.match(readFileSync(path, "utf8"), /\nmeta:\n {2}a: x\n/);
 	assert.equal(git(["log", "-1", "--format=%s"], checkout), "crud: meta");
