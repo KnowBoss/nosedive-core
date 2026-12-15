@@ -108,7 +108,7 @@ test("lists its gates' usages, and refuses argv none matches or a doc that links
 	const { bridge, memo } = await stampBridge("pass-usages");
 	const help = ok(await run(["pass", "--help"], bridge));
 	// Core's gates sit under the kinds that link them; the stamp gates, linked by the doc alone, under any doc, last.
-	assert.match(help, /\n\ncore:cape\n {2}pass --attach-cape <cape>\n[^]*\n {2}pass --test <cape>\n {4}Runs a cape's tests\.\n\ncore:repo\n {2}pass --attach-cape <cape>\n[^]*\n\nany doc\n {2}pass --stamp <quid> \[--loud\]\n {2}pass --stamp <quid> \[--refuse\]\n\nnosedive pass --help --more for each usage's attributes and hash\.$/);
+	assert.match(help, /\n\ncore:cape\n {2}pass --attach-cape <cape>\n[^]*\n {2}pass --test <cape>\n {4}Runs a cape's tests\.\n\ncore:plan\n {2}\+before crud plan\n[^]*\n {2}pass --done <plan>\n[^]*\n\ncore:repo\n {2}pass --attach-cape <cape>\n[^]*\n\nany doc\n {2}pass --stamp <quid> \[--loud\]\n {2}pass --stamp <quid> \[--refuse\]\n\nnosedive pass --help --more for each usage's attributes and hash\.$/);
 	assert.equal(ok(await run(["pass"], bridge)), help);
 	assert.match((await run(["pass", "--stamp", memo, "--quiet"], bridge)).err, /no gate usage matches `pass --stamp \S+ --quiet`; usages:\n[^]*\n\nany doc\n {2}pass --stamp/);
 	const other = idOf(ok(await run(["crud", "core:memo", "other"], bridge)));
@@ -146,7 +146,7 @@ test("lists a gate under each kind that links it, by the kind's spelling, and un
 	ok(await run(["crud", kind, "--links", "-"], bridge, `stamp-cape:${STAMP}:\n  rel: stamp.gate\n`));
 	const groups = ok(await run(["pass", "--help"], bridge)).split("\n\n");
 	assert.equal(groups.pop(), "nosedive pass --help --more for each usage's attributes and hash.");
-	assert.deepEqual(groups.slice(1).map((group) => group.split("\n")[0]), ["core:cape", "core:repo", "thing", "any doc"], "kinds by name, each once, then any doc");
+	assert.deepEqual(groups.slice(1).map((group) => group.split("\n")[0]), ["core:cape", "core:plan", "core:repo", "thing", "any doc"], "kinds by name, each once, then any doc");
 	assert.equal(groups.at(-2), "thing\n  pass --stamp <quid> [--loud]");
 	assert.equal(groups.at(-1), "any doc\n  pass --stamp <quid> [--refuse]");
 });
