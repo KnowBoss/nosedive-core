@@ -1,2 +1,10 @@
-import assert from "node:assert/strict"; import { test } from "node:test"; import { id4fffd161d5b5695bda1de876e659459 } from "./id4fffd161d5b5695bda1de876e659459.ts"; import { tempBridge } from "../test/harness.ts";
-test("stores [--live] says when no cape declares stores", async () => { const out: string[] = [], cwd = await tempBridge("stores-empty"); await id4fffd161d5b5695bda1de876e659459(false, { cwd, capes: [], out: (x) => out.push(x), err: () => {}, stdin: async () => "" }); assert.equal(out.at(-1), "no worn cape declares a store"); });
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { run, tempBridge } from "../test/harness.ts";
+
+test("stores says when no worn cape declares stores", async () => {
+	const cwd = await tempBridge("stores-empty");
+	const result = await run(["stores"], cwd);
+	assert.equal(result.code, 0, result.err);
+	assert.equal(result.out, "no worn cape declares a store");
+});

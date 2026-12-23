@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { basename, delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import type { Cape, Ctx } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { i01a1335480c776ba8945020d0af333eb as mintUuid } from "./i01a1335480c776ba8945020d0af333eb.ts";
+import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
-import { i01a2a3ff34b9788ba83288ff73a46a80 as resolveStore, pushStore, storeBindings } from "./i01a2a3ff34b9788ba83288ff73a46a80.ts";
+import { i01a17fba20d673c5b8dd8551943369a2 as removeDock } from "./i01a17fba20d673c5b8dd8551943369a2.ts";
+import { i01a2a3ff34b9788ba83288ff73a46a80 as resolveStore, pushStore, storeBindings, storeDockHolds } from "./i01a2a3ff34b9788ba83288ff73a46a80.ts";
+import { i2ad51e44911157dcaa786f704ebca29d as bind } from "./i2ad51e44911157dcaa786f704ebca29d.ts";
+import { id4fffd161d5b5695bda1de876e659459 as stores } from "./id4fffd161d5b5695bda1de876e659459.ts";
 import { i2f62d65a0fbe5b9eb6398c40048037a6 as unbind } from "./i2f62d65a0fbe5b9eb6398c40048037a6.ts";
 import { if4f0817c25635463a08bfe9c12671274 as reset } from "./if4f0817c25635463a08bfe9c12671274.ts";
 import { bareGit, commitAll, git, gitRepo, tempDir } from "../test/harness.ts";
@@ -32,21 +36,29 @@ function fixture(label: string, binding: string | { repo: string; folder: string
 	return { dir, id, repo, remote, ctx, lines };
 }
 
+function addRepo(f: ReturnType<typeof fixture>, name: string, remote: string, visibility: "private" | "public" = "private"): string {
+	const id = mintUuid();
+	writeFileSync(join(f.dir, ".nosedive", "repos", `${id}.md`), `---\nkind: repo\nid: ${id}\nname: ${name}\nmeta:\n  visibility: ${visibility}\n  remotes:\n    origin: ${JSON.stringify(remote)}\n---\n`);
+	return id;
+}
+
 test("live save scopes a commit to the store and pushes main", async () => {
 	const f = fixture("store-live", "data"); const resolved = resolveStore(cape, "data", { ctx: f.ctx, quiet: true });
 	assert.equal(resolved.mode, "live"); writeFileSync(join(resolved.dir, "one.md"), "one\n");
-	const outcome = await resolved.save("save one"); assert.equal(outcome.code, 0); assert.match(outcome.line, /^pushed 1 save\(s\) to data\/main$/);
+	const outcome = await resolved.save("save one"); assert.deepEqual([outcome.kind, outcome.code], ["pushed", 0]); assert.match(outcome.line, /^pushed 1 save\(s\) to data\/main$/);
 	const check = tempDir("store-live-check"); git(["clone", "-q", f.remote, check], dirname(check));
 	assert.equal(readFileSync(join(check, "app", "data", "one.md"), "utf8"), "one\n");
-	assert.equal((await resolved.save("nothing" )).code, 10);
+	const nothing = await resolved.save("nothing"); assert.deepEqual([nothing.kind, nothing.code], ["nothing", 10]); assert.match(nothing.line, /^nothing to save in /);
 });
 
-test("offline save is held cleanly and stores:push catches up", async () => {
+test("an interrupted save and half-written binding recover on stores:push with nothing lost", async () => {
 	const f = fixture("store-offline", "data"); const resolved = resolveStore(cape, "data", { ctx: f.ctx, quiet: true });
 	const offline = `${f.remote}.offline`; renameSync(f.remote, offline); writeFileSync(join(resolved.dir, "offline.md"), "held\n");
-	const held = await resolved.save("offline"); assert.equal(held.code, 11); assert.match(held.line, /^committed, push held \(1 unpushed\):/); assert.equal(git(["status", "--porcelain"], join(resolved.dir, "..", "..")), "");
+	const held = await resolved.save("offline"); assert.deepEqual([held.kind, held.code], ["held", 11]); assert.match(held.line, /^committed, push held \(1 unpushed\):/); assert.equal(git(["status", "--porcelain"], join(resolved.dir, "..", "..")), "");
 	const config = join(f.dir, ".nosedive", "config.yaml"), complete = readFileSync(config, "utf8"); writeFileSync(config, `${complete}stores: [`); assert.throws(() => resolveStore(cape, "data", { ctx: f.ctx, quiet: true })); writeFileSync(config, complete);
 	renameSync(offline, f.remote); const pushed = await pushStore(cape, "data", f.ctx); assert.equal(pushed.code, 0);
+	const check = tempDir("store-offline-check"); git(["clone", "-q", f.remote, check], dirname(check));
+	assert.equal(readFileSync(join(check, "app", "data", "offline.md"), "utf8"), "held\n");
 });
 
 test("a rebase conflict stops, aborts and leaves the local save held", async () => {
@@ -54,7 +66,7 @@ test("a rebase conflict stops, aborts and leaves the local save held", async () 
 	const resolved = resolveStore(cape, "data", { ctx: f.ctx, quiet: true }); writeFileSync(join(resolved.dir, "same.md"), "local\n");
 	const other = tempDir("store-conflict-other"); git(["clone", "-q", remote, other], dirname(other)); git(["config", "user.name", "Other"], other); git(["config", "user.email", "other@example.com"], other);
 	writeFileSync(join(other, "app", "data", "same.md"), "remote\n"); git(["add", "-A"], other); git(["commit", "-qm", "remote"], other); git(["push", "-q", "origin", "main"], other);
-	const outcome = await resolved.save("local"); assert.equal(outcome.code, 12); assert.deepEqual(outcome.kind === "conflict" ? outcome.files : [], ["app/data/same.md"]);
+	const outcome = await resolved.save("local"); assert.deepEqual([outcome.kind, outcome.code], ["conflict", 12]); assert.match(outcome.line, /^conflict, save stopped: /); assert.deepEqual(outcome.kind === "conflict" ? outcome.files : [], ["app/data/same.md"]);
 	const dock = join(resolved.dir, "..", ".."); assert.equal(git(["status", "--porcelain"], dock), ""); assert.equal(git(["rev-list", "--count", "origin/main..HEAD"], dock), "1");
 });
 
@@ -65,6 +77,63 @@ test("demo is isolated behind a local bare remote and can be forced over a bindi
 	const demoRoot = dirname(demo.dir); await reset("app/data", f.ctx); assert.equal(existsSync(demoRoot), false);
 	const live = fixture("store-forced", "data"); process.env.NOSEDIVE_DEMO = "1";
 	try { const forced = resolveStore(cape, "data", { ctx: live.ctx, quiet: true }); assert.equal(forced.mode, "demo"); assert.equal(forced.forced, true); } finally { delete process.env.NOSEDIVE_DEMO; }
+});
+
+test("NOSEDIVE_REQUIRE_LIVE and stores --live refuse demo with the bind command", async () => {
+	const f = fixture("store-live-required", undefined);
+	process.env.NOSEDIVE_REQUIRE_LIVE = "1";
+	try {
+		assert.throws(() => resolveStore(cape, "data", { ctx: f.ctx, quiet: true }), /app\/data is demo at .*; run nosedive stores:bind app\/data <repo doc>/);
+	} finally {
+		delete process.env.NOSEDIVE_REQUIRE_LIVE;
+	}
+	await assert.rejects(stores(true, f.ctx), /app\/data is demo at .*; run nosedive stores:bind app\/data <repo doc>/);
+});
+
+test("stores:bind creates private, gates public and rebind, and leaves old and demo data in place", async () => {
+	const created = fixture("bind-create", undefined), createdRemote = bareRemote("bind-create-made");
+	await assert.rejects(bind("app/data", "made", { create: true, public: true, rebind: false }, created.ctx), /--create always makes a private repo/);
+	const stub = tempDir("bind-gh"), calls = join(stub, "calls.txt");
+	copyFileSync(process.execPath, join(stub, "gh.exe"));
+	const preload = join(stub, "gh-stub.cjs");
+	writeFileSync(preload, `const fs = require("node:fs");\nconst path = require("node:path");\nconst args = [path.basename(process.argv[1] || ""), ...process.argv.slice(2)];\nfs.appendFileSync(${JSON.stringify(calls)}, args.join(" ") + "\\n");\nif (args[0] === "repo" && args[1] === "view") process.stdout.write(${JSON.stringify(`${createdRemote}\n`)});\nprocess.exit(0);\n`);
+	const oldPath = process.env.PATH, oldNodeOptions = process.env.NODE_OPTIONS;
+	process.env.PATH = `${stub}${delimiter}${oldPath ?? ""}`;
+	process.env.NODE_OPTIONS = `--require=${preload}`;
+	try {
+		await bind("app/data", "made", { create: true, public: false, rebind: false }, created.ctx);
+	} finally {
+		if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
+		if (oldNodeOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = oldNodeOptions;
+	}
+	assert.match(readFileSync(calls, "utf8"), /^repo create made --private --confirm\r?\nrepo view made --json sshUrl --jq \.sshUrl/m);
+	const made = join(created.dir, ".nosedive", "repos");
+	const madeFile = readdirSync(made).find((file) => readFileSync(join(made, file), "utf8").includes("name: made"));
+	assert.ok(madeFile);
+	assert.match(readFileSync(join(made, madeFile), "utf8"), /visibility: private/);
+
+	const publicRepo = fixture("bind-public", undefined), publicRemote = bareRemote("bind-public-remote");
+	addRepo(publicRepo, "public-data", publicRemote, "public");
+	await assert.rejects(bind("app/data", "public-data", { create: false, public: false, rebind: false }, publicRepo.ctx), /is public; rerun with --public/);
+	await bind("app/data", "public-data", { create: false, public: true, rebind: false }, publicRepo.ctx);
+
+	const rebound = fixture("bind-rebind", "data"), live = resolveStore(cape, "data", { ctx: rebound.ctx, quiet: true });
+	writeFileSync(join(live.dir, "kept.md"), "old data\n"); assert.equal((await live.save("old data")).code, 0);
+	const nextRemote = bareRemote("bind-rebind-next"); addRepo(rebound, "next", nextRemote);
+	await assert.rejects(bind("app/data", "next", { create: false, public: false, rebind: false }, rebound.ctx), /use --rebind/);
+	await bind("app/data", "next", { create: false, public: false, rebind: true }, rebound.ctx);
+	const oldCheck = tempDir("bind-rebind-old-check"); git(["clone", "-q", rebound.remote, oldCheck], dirname(oldCheck));
+	assert.equal(readFileSync(join(oldCheck, "app", "data", "kept.md"), "utf8"), "old data\n");
+
+	const demo = fixture("bind-demo-warning", undefined); const demoStore = resolveStore(cape, "data", { ctx: demo.ctx, quiet: true });
+	writeFileSync(join(demoStore.dir, "stays.md"), "demo data\n"); assert.equal((await demoStore.save("demo data")).code, 0);
+	demo.ctx.stdin = async () => "no";
+	await assert.rejects(bind("app/data", "data", { create: false, public: false, rebind: false }, demo.ctx), /binding cancelled/);
+	assert.ok(demo.lines.some((line) => line.includes(`demo data stays at ${join(process.env.NOSEDIVE_USER_DIR!, "demo", demo.id, "app", "data")}`)));
+	assert.equal(readFileSync(join(demoStore.dir, "stays.md"), "utf8"), "demo data\n");
+	demo.ctx.stdin = async () => "yes";
+	await bind("app/data", "data", { create: false, public: false, rebind: false }, demo.ctx);
+	assert.equal(readFileSync(join(demoStore.dir, "stays.md"), "utf8"), "demo data\n");
 });
 
 test("two stores share one repo without staging each other and folder dot gets its own repo", async () => {
@@ -84,8 +153,15 @@ test("a broken binding is a hard error and an old reader ignores stores", () => 
 	assert.equal(readRepoConfig(old.dir)!.id, old.id); assert.equal(storeBindings(readRepoConfig(old.dir)!) ["app/data"]!.repo, "data");
 });
 
-test("reset refuses live data and unbind refuses a held save", async () => {
+test("reset and unbind refuse live data, and dock tidy/remove keeps a store dock with an unpushed save", async () => {
 	const f = fixture("store-refusals", "data"); await assert.rejects(reset("app/data", f.ctx), /is live in repo data/);
 	const resolved = resolveStore(cape, "data", { ctx: f.ctx, quiet: true }), offline = `${f.remote}.offline`; renameSync(f.remote, offline); writeFileSync(join(resolved.dir, "held.md"), "held\n");
-	assert.equal((await resolved.save("held")).code, 11); await assert.rejects(unbind("app/data", f.ctx), /holds 1 unpushed store save/); renameSync(offline, f.remote);
+	assert.equal((await resolved.save("held")).code, 11);
+	const dockDir = join(resolved.dir, "..", "..");
+	assert.equal(storeDockHolds(dockDir), "1 unpushed store save(s)", "dock tidy/remove sees the held save and must keep the dock");
+	renameSync(offline, f.remote);
+	const removing = { ...findBridge(f.dir)!, workspace: dirname(dockDir) };
+	assert.throws(() => removeDock(removing, { fm: { name: basename(dockDir) } }, f.ctx), /has commits origin does not have, so it stays/);
+	assert.ok(existsSync(dockDir), "dock refusal leaves the held store dock in place");
+	await assert.rejects(unbind("app/data", f.ctx), /holds 1 unpushed store save/);
 });

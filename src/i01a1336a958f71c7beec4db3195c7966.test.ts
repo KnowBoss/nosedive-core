@@ -104,7 +104,10 @@ function toolCape(usages: { id: string; text: string; description?: { summary: s
 	const docId = "01a1335b-f253-7b80-ab64-d2f9a03c9634";
 	const id = "01a1335b-f30a-7dd2-a1d4-b675fd419238";
 	const doc = { kind: "action" as const, name: "tool", gist: "Does a thing", usages, top: true, text: "", body: "# Tool\n\n## Usage\n\nIts prose.\n" };
-	return { id, name: "nosedive-core", commit: "", version: "v", docs: { [docId]: doc }, index: { [namespacedUuid("tool", id)]: docId }, kinds: {} };
+	return {
+		id, name: "nosedive-core", commit: "", version: "v", docs: { [docId]: doc },
+		index: { [namespacedUuid("tool", id)]: docId, [namespacedUuid(docId, id)]: async () => {} }, kinds: {},
+	};
 }
 
 async function helpOf(cape: Cape, argv: string[]): Promise<{ code: number; out: string; err: string }> {
@@ -140,6 +143,17 @@ test("a usage with no block shows nothing beside it in --help, only its hash in 
 		"Does a thing\n\n  tool one\n    One.\n    hash: uabcd0000\n  tool three\n    hash: uffff2222\n\nIts prose.\n\nnosedive tool --help --more <u-hash> prints the rest of a usage's block.",
 	);
 	assert.equal(ok(await helpOf(cape, ["tool", "--help", "--more", "uffff2"])), "tool three\nhash: uffff2222\n\nDoes a thing\n\nIts impl file has no jsdoc block.");
+});
+
+test("a cape needing a newer core fails in one clear line naming both versions", async () => {
+	const cape = toolCape([{ id: "abcd0000000000000000000000000001", text: "tool" }]);
+	cape.name = "future-cape";
+	cape.version = "2026.12.23";
+	cape.minimumCore = "2027.1.4";
+	const result = await helpOf(cape, ["tool"]);
+	assert.equal(result.code, 1);
+	assert.equal(result.out, "");
+	assert.equal(result.err, "nosedive: future-cape needs core 2027.1.4 or newer; this is core 2026.12.23");
 });
 
 test("a build taken without its source still shows each usage's summary, attributes and hash, and its block", async () => {
