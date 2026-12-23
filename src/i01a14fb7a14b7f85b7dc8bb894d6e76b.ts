@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { i01a1335480147d0686528aee80f8ee34 as namespacedUuid } from "./i01a1335480147d0686528aee80f8ee34.ts";
 import type { CapeSource } from "./i01a1335487e477549d84a6fc2c901bf6.ts";
+import type { Cape } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { i01a133588c7971b5b116d9c8c1706e04 as capeIndex } from "./i01a133588c7971b5b116d9c8c1706e04.ts";
 
 const CORE = "nosedive-core";
@@ -10,7 +11,7 @@ const TEXT = new Set([".html", ".css", ".svg", ".md", ".txt"]);
 const REQUIRE = 'import { createRequire as __nosediveRequire } from "node:module"; const require = __nosediveRequire(import.meta.url);';
 
 /** What a bundle exports besides its docs, kinds and index. */
-export type BundleExports = { id: string; owner?: string; name: string; shortName?: string; commit: string; version: string; core: string; needs: Record<string, string> };
+export type BundleExports = { id: string; owner?: string; name: string; shortName?: string; commit: string; version: string; core: string; needs: Record<string, string>; minimumCore?: string; stores?: Cape["stores"] };
 /** A bare specifier the source imports from: core, or a cape, by its build id, with the doc ids it may take, and for core the named exports it may take. */
 export type BundleSource = { specifier: string; capeId: string; ids: Iterable<string>; names?: Iterable<string> };
 

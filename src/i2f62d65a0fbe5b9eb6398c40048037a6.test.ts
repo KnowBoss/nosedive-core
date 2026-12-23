@@ -1,0 +1,2 @@
+import assert from "node:assert/strict"; import { test } from "node:test"; import { i2f62d65a0fbe5b9eb6398c40048037a6 } from "./i2f62d65a0fbe5b9eb6398c40048037a6.ts"; import { tempBridge } from "../test/harness.ts";
+test("stores:unbind refuses an undeclared store", async () => { const cwd = await tempBridge("unbind-undeclared"); await assert.rejects(i2f62d65a0fbe5b9eb6398c40048037a6("no/store", { cwd, capes: [], out: () => {}, err: () => {}, stdin: async () => "" }), /no worn cape declares/); });

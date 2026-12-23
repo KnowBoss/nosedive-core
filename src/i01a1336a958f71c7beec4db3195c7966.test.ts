@@ -11,9 +11,9 @@ import { CANONICAL, git, greetCapeRepo, kbOf, ok, registerRepo, run, setCapes, t
 
 test("lists core's top-level actions, never internal functions", async () => {
 	const out = ok(await run([], tempDir("launch-help")));
-	assert.match(out, /^Usage: nosedive \[--at <target>\] <action> \[<args>\]\n\ncore\n {2}crud {2}Reads, mints and edits kb docs\n {2}dock {2}Checks out a repo[^\n]*\n {2}mint {2}Prints new uuid v7 ids/);
+        assert.match(out, /^Usage: nosedive \[--at <target>\] <action> \[<args>\]\n\ncore\n {2}crud +Reads, mints and edits kb docs\n {2}dock +Checks out a repo[^\n]*\n {2}mint +Prints new uuid v7 ids/);
 	assert.doesNotMatch(out, /\n {2}scaf /, "seed scaffolds now (seed-scaffolds-capes)");
-	assert.match(out, /\n {2}seed {2}Makes the current git repo a hero/);
+        assert.match(out, /\n {2}seed +Makes the current git repo a hero/);
 	assert.doesNotMatch(out, /match-usage|launch/);
 });
 
@@ -24,8 +24,8 @@ test("lists the actions of the capes config names under each cape, once built, f
 	assert.match(ok(await run(["help"], bridge)), /\n\ngreet-cape\n {2}not built: run `nosedive seed`\n/);
 	ok(await run(["seed"], bridge));
 	const help = ok(await run(["help"], bridge));
-	assert.match(help, /\n\ngreet-cape\n {2}greet {2}Greets\n/, "no version: plain help is the agent surface");
-	assert.match(ok(await run(["--help", "--more"], bridge)), /\n\ngreet-cape \S+\n {2}trunk at [0-9a-f]{12}, repo [0-9a-f-]{36}\n {2}greet {2}Greets\n/);
+        assert.match(help, /\n\ngreet-cape\n {2}greet +Greets\n/, "no version: plain help is the agent surface");
+        assert.match(ok(await run(["--help", "--more"], bridge)), /\n\ngreet-cape \S+\n {2}trunk at [0-9a-f]{12}, repo [0-9a-f-]{36}\n {2}greet +Greets\n/);
 	assert.doesNotMatch(help, /not built/);
 });
 
@@ -51,7 +51,7 @@ test("heads a cape in help by its short name, the name of its root doc, not its 
 	await registerRepo(bridge, "greet-cape", greetCapeRepo({ name: "greet" }));
 	setCapes(bridge, ["greet-cape"]);
 	ok(await run(["seed"], bridge));
-	assert.match(ok(await run(["help"], bridge)), /\n\ngreet\n {2}greet {2}Greets\n/);
+        assert.match(ok(await run(["help"], bridge)), /\n\ngreet\n {2}greet +Greets\n/);
 	assert.doesNotMatch(ok(await run(["help"], bridge)), /\n\ngreet-cape/);
 });
 
@@ -253,11 +253,11 @@ test("lists an action a worn cape supersedes once, under the superseding cape, a
 	setCapes(bridge, ["old-greet", "new-greet"]);
 	ok(await run(["seed"], bridge));
 	const help = ok(await run(["help"], bridge));
-	assert.equal(help.match(/ {2}greet {2}Greets/g)?.length, 1, "listed once");
-	assert.match(help, /\n\nold-greet\n\nnew-greet\n {2}greet {2}Greets\n/);
-	assert.match(ok(await run(["--help", "--more"], bridge)), /\n\nnew-greet \S+\n[^\n]*\n {2}greet {2}Greets \(in place of old-greet's\)\n/);
+        assert.equal(help.match(/ {2}greet +Greets/g)?.length, 1, "listed once");
+        assert.match(help, /\n\nold-greet\n\nnew-greet\n {2}greet +Greets\n/);
+        assert.match(ok(await run(["--help", "--more"], bridge)), /\n\nnew-greet \S+\n[^\n]*\n {2}greet +Greets \(in place of old-greet's\)\n/);
 
 	// Without the link both stay listed, as the clash is the hero's to see.
 	setCapes(bridge, ["old-greet"]);
-	assert.match(ok(await run(["help"], bridge)), /\n\nold-greet\n {2}greet {2}Greets\n/, "a cape no worn cape supersedes lists its own");
+        assert.match(ok(await run(["help"], bridge)), /\n\nold-greet\n {2}greet +Greets\n/, "a cape no worn cape supersedes lists its own");
 });

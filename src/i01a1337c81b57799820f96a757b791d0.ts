@@ -16,6 +16,7 @@ import { i01a1337d2c14754f9772dc22c1f2edfc as findRepoDoc } from "./i01a1337d2c1
 import { wornCapes } from "./i01a141f869bf7f76b5bc81aa991ff9b9.ts";
 import { i01a13a6aba3a763595bd67a4ee4d47bf as findRoot } from "./i01a13a6aba3a763595bd67a4ee4d47bf.ts";
 import { i01a14fb092177d36a478d40a47166c97 as gateUsage } from "./i01a14fb092177d36a478d40a47166c97.ts";
+import { storeDeclarations } from "./i01a135419cdf7f3ba72a31c4092c5bb5.ts";
 
 const COMMIT = /^[0-9a-f]{40}$/;
 const CORE = "nosedive-core";
@@ -80,6 +81,10 @@ export async function i01a1337c81b57799820f96a757b791d0(
 	}
 	const owner = readRepoConfig(dir)?.id;
 	const shortName = String(root.fm.name);
+	const minimumCore = typeof root.fm["minimum-core"] === "string" ? root.fm["minimum-core"] : undefined;
+	const stores = storeDeclarations(root.fm.stores, `${repo.name} cape manifest`);
+	if (stores.length > 0 && !minimumCore) throw new Error(`${repo.name} cape manifest declares stores and must name minimum-core`);
+	if (minimumCore && core.version !== "source" && compareVersions(core.version, minimumCore) < 0) throw new Error(`${repo.name} needs core ${minimumCore} or newer; this is core ${core.version}`);
 	const supersedes = supersededKeys(root.fm.links).map((key) => {
 		if (!SEEDED_ID.test(key)) throw new Error(`${repo.name} at ${commit.slice(0, 7)} supersedes ${key}, which is no cape's seeded id: key it by that id`);
 		return key;
@@ -111,16 +116,26 @@ export async function i01a1337c81b57799820f96a757b791d0(
 	const version = local ? "working tree" : `${date.getUTCFullYear()}.${date.getUTCMonth() + 1}.${date.getUTCDate()}-${millis}`;
 
 	installCapePackages(dir);
-	await bundleCape(dir, source, { id, owner, shortName, name: repo.name, commit, version, core: core.id, needs }, sources, outfile);
+	await bundleCape(dir, source, { id, owner, shortName, name: repo.name, commit, version, core: core.id, needs, minimumCore, stores }, sources, outfile);
 
 	const actions = Object.fromEntries(
 		Object.values(source.docs)
 			.filter((doc) => doc.top && doc.kind === "action" && !gateUsage(doc.usages[0]?.text ?? ""))
 			.map((doc) => [doc.name, doc.gist]),
 	);
-	const build = { id, owner, shortName, ...(supersedes.length > 0 ? { supersedes } : {}), repo: repo.id, ref, commit, core: core.id, coreVersion: core.version, actions, kinds: source.kinds, needs, version, builtAt: new Date().toISOString(), ...(local ? { source: dir } : {}) };
+	const build = { id, owner, shortName, ...(supersedes.length > 0 ? { supersedes } : {}), repo: repo.id, ref, commit, core: core.id, coreVersion: core.version, actions, kinds: source.kinds, needs, version, minimumCore, stores, builtAt: new Date().toISOString(), ...(local ? { source: dir } : {}) };
 	capeManifest(bridge.dir, build);
 	return { ...build, fresh: true };
+}
+
+function compareVersions(left: string, right: string): number {
+	const parts = (value: string) => value.match(/\d+/g)?.map(Number) ?? [];
+	const a = parts(left), b = parts(right);
+	for (let at = 0; at < Math.max(a.length, b.length); at++) {
+		const difference = (a[at] ?? 0) - (b[at] ?? 0);
+		if (difference) return difference;
+	}
+	return 0;
 }
 
 /** Where builds shipped with a core lie: `capes/` beside its built file, a manifest and each build's `<id>.js`, as a hero keeps its own. */

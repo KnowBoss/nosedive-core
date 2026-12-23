@@ -42,6 +42,8 @@ const { name } = JSON.parse(readFileSync(join(repoDir, "package.json"), "utf8"))
 const source = describeCapeSource(repoDir, false, true);
 const owner = readRepoConfig(repoDir)?.id;
 const shortName = String(findRoot(repoDir)?.fm.name ?? name);
+const minimumCore = undefined;
+const stores = [];
 const { names, entries } = capeIndex(source, id);
 const exported = namedExports(repoDir).filter((each) => each.values.length > 0);
 const exportedTypes = namedExports(repoDir).filter((each) => each.types.length > 0);
@@ -58,6 +60,8 @@ const entryText = [
 	`export const shortName = ${JSON.stringify(shortName)};`,
 	`export const commit = ${JSON.stringify(commit)};`,
 	`export const version = ${JSON.stringify(version)};`,
+	`export const minimumCore = ${JSON.stringify(minimumCore)};`,
+	`export const stores = ${JSON.stringify(stores)};`,
 	`export const docs: Cape["docs"] = ${JSON.stringify(source.docs)};`,
 	`export const kinds: Cape["kinds"] = ${JSON.stringify(source.kinds)};`,
 	"export const url = import.meta.url;",
@@ -68,7 +72,7 @@ const entryText = [
 	"};",
 	"",
 	"export async function main(argv = process.argv.slice(2)): Promise<void> {",
-	"\tprocess.exitCode = await launch(argv, consoleCtx([{ id, owner, name, shortName, commit, version, docs, index, kinds, named, url }]));",
+	"\tprocess.exitCode = await launch(argv, consoleCtx([{ id, owner, name, shortName, commit, version, minimumCore, stores, docs, index, kinds, named, url }]));",
 	"}",
 	"",
 	// A cape repo's own tests import core's functions by these names; a built cape reads them from the index instead.
@@ -79,7 +83,8 @@ const entryText = [
 const typesText = [
 	'import type { Cape } from "../src/i01a1336a958f71c7beec4db3195c7966.ts";',
 	'export type * from "../src/i01a1336a958f71c7beec4db3195c7966.ts";',
-	"export declare const id: string, owner: string, name: string, shortName: string, commit: string, version: string;",
+	"export declare const id: string, owner: string, name: string, shortName: string, commit: string, version: string, minimumCore: string | undefined;",
+	'export declare const stores: Cape["stores"];',
 	'export declare const docs: Cape["docs"];',
 	'export declare const index: Cape["index"];',
 	'export declare const kinds: Cape["kinds"];',

@@ -21,6 +21,8 @@ export type Ctx = {
 	err(text: string): void;
 	stdin(): Promise<string>;
 	capes: Cape[];
+	/** A command with a documented nonzero result sets this without throwing. */
+	exitCode?: number;
 };
 
 /** An option family's values, `--meta:<key> <value>`, are keyed by the family's name and colon (`meta:`), each key's value by its key. */
@@ -64,6 +66,10 @@ export type Cape = {
 	repoDir?: string;
 	commit: string;
 	version: string;
+	/** The oldest core version this cape can run on. */
+	minimumCore?: string;
+	/** Data stores declared by the cape root. */
+	stores?: CapeStoreDeclaration[];
 	docs: Record<string, CapeDoc>;
 	index: Record<string, unknown>;
 	/** Each kind the cape declares: its name, to its declaration's meta (schema, dropWhen) and links. */
@@ -73,6 +79,8 @@ export type Cape = {
 	/** A module exporting the cape's functions by their ids, for code running outside this process. */
 	url?: string;
 };
+
+export type CapeStoreDeclaration = { name: string; kind: string; purpose: string };
 
 /** What a gate is called with when a doc passes through it. It throws to fail, and nothing the pass edited is written. */
 export type GateCtx = {
@@ -170,6 +178,7 @@ export async function i01a1336a958f71c7beec4db3195c7966(argv: string[], ctx: Ctx
 			throw new Error(`unknown action: ${name}${hint ? `\n${hint.text}` : ""}\n\n${await renderActions(ctx, false)}`);
 		}
 		const { cape, docId, doc } = found;
+		if (cape.minimumCore && core.version !== "source" && compareCoreVersions(core.version, cape.minimumCore) < 0) throw new Error(`${cape.name} needs core ${cape.minimumCore} or newer; this is core ${core.version}`);
 		if (gateUsage(doc.usages[0]?.text ?? "")) throw new Error(`${name} is a gate: \`nosedive ${doc.usages[0]!.text}\``);
 		// An action that takes its command line as it is reads its own --help.
 		const raw = doc.usages.some((usage) => /<argv>\.\.\.\]?$/.test(usage.text));
@@ -184,7 +193,7 @@ export async function i01a1336a958f71c7beec4db3195c7966(argv: string[], ctx: Ctx
 		const entry = cape.index[namespacedUuid(docId, cape.id)];
 		if (typeof entry !== "function") throw new Error(`${cape.name} has no entrypoint for ${name}`);
 		await entry({ usage: `u${doc.usages[matched.index]!.id}`, args: matched.args, ctx });
-		return 0;
+		return ctx.exitCode ?? 0;
 	} catch (err) {
 		ctx.err(`nosedive: ${err instanceof Error ? err.message : String(err)}`);
 		return 1;
@@ -193,6 +202,16 @@ export async function i01a1336a958f71c7beec4db3195c7966(argv: string[], ctx: Ctx
 		if (base === undefined) delete process.env.NOSEDIVE_AT;
 		else process.env.NOSEDIVE_AT = base;
 	}
+}
+
+function compareCoreVersions(left: string, right: string): number {
+	const parts = (value: string) => value.match(/\d+/g)?.map(Number) ?? [];
+	const a = parts(left), b = parts(right);
+	for (let at = 0; at < Math.max(a.length, b.length); at++) {
+		const difference = (a[at] ?? 0) - (b[at] ?? 0);
+		if (difference) return difference;
+	}
+	return 0;
 }
 
 /** What to run when a worn cape is not built, or its build is older than its source. */

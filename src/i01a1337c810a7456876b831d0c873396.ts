@@ -24,6 +24,8 @@ export type CapeBuild = {
 	/** The capes it imports, by repo name: their ids. */
 	needs: Record<string, string>;
 	version: string;
+	minimumCore?: string;
+	stores?: { name: string; kind: string; purpose: string }[];
 	builtAt: string;
 };
 
