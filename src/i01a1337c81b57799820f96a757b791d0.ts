@@ -78,8 +78,10 @@ export async function i01a1337c81b57799820f96a757b791d0(
 	if (flagged.length > 0) {
 		throw new Error(`${repo.name} at ${commit.slice(0, 7)} predates durability read from Done when: its kind${flagged.length === 1 ? "" : "s"} ${flagged.join(", ")} still say${flagged.length === 1 ? "s" : ""} meta.durable; seed it with this core (the durable-from-done-when migration) and push`);
 	}
-	const owner = readRepoConfig(dir)?.id;
+	const capeConfig = readRepoConfig(dir);
+	const owner = capeConfig?.id;
 	const shortName = String(root.fm.name);
+	const declared = pushDeclarations(capeConfig?.config ?? {}, `${repo.name} at ${commit.slice(0, 7)}`);
 	const supersedes = supersededKeys(root.fm.links).map((key) => {
 		if (!SEEDED_ID.test(key)) throw new Error(`${repo.name} at ${commit.slice(0, 7)} supersedes ${key}, which is no cape's seeded id: key it by that id`);
 		return key;
@@ -118,7 +120,7 @@ export async function i01a1337c81b57799820f96a757b791d0(
 			.filter((doc) => doc.top && doc.kind === "action" && !gateUsage(doc.usages[0]?.text ?? ""))
 			.map((doc) => [doc.name, doc.gist]),
 	);
-	const build = { id, owner, shortName, ...(supersedes.length > 0 ? { supersedes } : {}), repo: repo.id, ref, commit, core: core.id, coreVersion: core.version, actions, kinds: source.kinds, needs, version, builtAt: new Date().toISOString(), ...(local ? { source: dir } : {}) };
+	const build = { id, owner, shortName, ...(supersedes.length > 0 ? { supersedes } : {}), ...declared, repo: repo.id, ref, commit, core: core.id, coreVersion: core.version, actions, kinds: source.kinds, needs, version, builtAt: new Date().toISOString(), ...(local ? { source: dir } : {}) };
 	capeManifest(bridge.dir, build);
 	return { ...build, fresh: true };
 }
@@ -238,6 +240,59 @@ function tryFindRepoDoc(bridge: Bridge, name: string): Repo | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+/** Bucket names core's own buckets and bookkeeping subjects hold. */
+const RESERVED_BUCKETS = ["agents", "feat", "root", "misc", "hero", "crud", "seed", "pass"];
+
+/**
+ * What a cape's config declares for the heroes that wear it (mechanical-commit-subjects): `commit-subjects.buckets`, file names to bucket
+ * names; `commit-subjects.fix`, the lines core's subject refusals end with; `pre-push`, its gates. Anything else under them is refused.
+ * @see kb/01a1337c-81b5-7799-820f-96a757b791d0.md
+ */
+function pushDeclarations(config: Record<string, unknown>, label: string): Pick<CapeBuild, "buckets" | "fix" | "prePush"> {
+	const mapping = (value: unknown) => value !== null && typeof value === "object" && !Array.isArray(value);
+	const refuse = (problem: string): never => {
+		throw new Error(`${label}: ${problem}`);
+	};
+	const declared: Pick<CapeBuild, "buckets" | "fix" | "prePush"> = {};
+	const subjects = config["commit-subjects"];
+	if (subjects !== undefined && subjects !== null) {
+		if (!mapping(subjects)) refuse("commit-subjects is a mapping");
+		const { buckets, fix } = subjects as Record<string, unknown>;
+		if (buckets !== undefined) {
+			if (!mapping(buckets)) refuse("commit-subjects.buckets maps file names to bucket names");
+			for (const [file, bucket] of Object.entries(buckets as Record<string, unknown>)) {
+				if (file === "" || /[/\\]/.test(file)) refuse(`commit-subjects.buckets declares ${JSON.stringify(file)}, which is no file name: a bucket is a file name, at any depth`);
+				if (typeof bucket !== "string" || !/^[a-z][a-z0-9-]*$/.test(bucket)) refuse(`commit-subjects.buckets gives ${file} the bucket ${JSON.stringify(bucket)}: a bucket name is lowercase letters, digits and dashes`);
+				if (RESERVED_BUCKETS.includes(bucket as string)) refuse(`commit-subjects.buckets gives ${file} the bucket ${bucket}, which is core's: pick another name`);
+			}
+			if (Object.keys(buckets as object).length > 0) declared.buckets = { ...(buckets as Record<string, string>) };
+		}
+		if (fix !== undefined) {
+			const lines = typeof fix === "string" ? [fix] : fix;
+			if (!Array.isArray(lines) || lines.some((line) => typeof line !== "string" || line.trim() === "" || /[\r\n]/.test(line))) refuse("commit-subjects.fix is a line, or a list of lines, that core's subject refusals end with");
+			if ((lines as string[]).length > 0) declared.fix = lines as string[];
+		}
+	}
+	const gates = config["pre-push"];
+	if (gates !== undefined && gates !== null) {
+		if (!Array.isArray(gates)) refuse("pre-push is a list of gates, each { name, command, timeout }");
+		const names = new Set<string>();
+		declared.prePush = (gates as unknown[]).map((gate) => {
+			if (!mapping(gate)) refuse("each of pre-push is a gate, { name, command, timeout }");
+			const { name, command, timeout, ...rest } = gate as Record<string, unknown>;
+			if (Object.keys(rest).length > 0) refuse(`a pre-push gate takes only name, command and timeout, not ${Object.keys(rest).join(", ")}`);
+			if (typeof name !== "string" || name.trim() === "") refuse("each pre-push gate has a name");
+			if (names.has(name as string)) refuse(`two pre-push gates are named ${name}`);
+			names.add(name as string);
+			if (typeof command !== "string" || command.trim() === "") refuse(`the pre-push gate ${name} has no command`);
+			if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout <= 0) refuse(`the pre-push gate ${name} has no timeout: give the seconds it may take`);
+			return { name: name as string, command: command as string, timeout: timeout as number };
+		});
+		if (declared.prePush.length === 0) delete declared.prePush;
+	}
+	return declared;
 }
 
 /** The keys of a root's `supersedes.cape` links. */

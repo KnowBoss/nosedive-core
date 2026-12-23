@@ -279,3 +279,41 @@ test("refuses a supersedes.cape link keyed by anything but a seeded id", async (
 	const { built } = await build(greetCapeRepo({ supersedes: [".nosedive/repos/some-repo.md"] }));
 	await assert.rejects(built(), /supersedes \.nosedive\/repos\/some-repo\.md, which is no cape's seeded id: key it by that id/);
 });
+
+/** A greet cape whose own config also says `declared`, committed. */
+function declaringCape(declared: string): string {
+	const repo = greetCapeRepo();
+	const config = join(repo, ".nosedive", "config.yaml");
+	writeFileSync(config, `${readFileSync(config, "utf8")}${declared}`);
+	git(["commit", "-qam", "declare"], repo);
+	return repo;
+}
+
+test("records the commit buckets, fix hints and pre-push gates the cape's config declares, for the heroes that wear it", async () => {
+	const repo = declaringCape('commit-subjects:\n  buckets:\n    NOTES.md: notes\n  fix: the test fixer rewrites them\npre-push:\n  - name: shape\n    command: node -e "process.exit(0)"\n    timeout: 30\n');
+	const { dir, built } = await build(repo);
+	const made = await built();
+	assert.deepEqual([made.buckets, made.fix, made.prePush], [{ "NOTES.md": "notes" }, ["the test fixer rewrites them"], [{ name: "shape", command: 'node -e "process.exit(0)"', timeout: 30 }]]);
+	const recorded = JSON.parse(readFileSync(join(dir, ".nosedive", "capes", "manifest.json"), "utf8"))[0];
+	assert.deepEqual([recorded.buckets, recorded.fix, recorded.prePush], [made.buckets, made.fix, made.prePush]);
+	const plain = await (await build(greetCapeRepo())).built();
+	assert.deepEqual([plain.buckets, plain.fix, plain.prePush], [undefined, undefined, undefined], "a cape that declares nothing records nothing");
+});
+
+test("refuses a declaration out of shape, naming the cape, its commit and what is wrong", async () => {
+	for (const [declared, error] of [
+		["commit-subjects:\n  buckets:\n    docs/NOTES.md: notes\n", /which is no file name/],
+		["commit-subjects:\n  buckets:\n    NOTES.md: Notes\n", /a bucket name is lowercase letters, digits and dashes/],
+		["commit-subjects:\n  buckets:\n    NOTES.md: misc\n", /the bucket misc, which is core's/],
+		["commit-subjects:\n  buckets:\n    NOTES.md: crud\n", /the bucket crud, which is core's/],
+		["commit-subjects:\n  fix: [\"\"]\n", /commit-subjects.fix is a line, or a list of lines/],
+		["pre-push:\n  - name: a\n    command: x\n", /the pre-push gate a has no timeout/],
+		["pre-push:\n  - name: a\n    timeout: 5\n", /the pre-push gate a has no command/],
+		["pre-push:\n  - name: a\n    command: x\n    timeout: 5\n  - name: a\n    command: y\n    timeout: 5\n", /two pre-push gates are named a/],
+		["pre-push:\n  - name: a\n    command: x\n    timeout: 5\n    shell: bash\n", /takes only name, command and timeout, not shell/],
+		["pre-push: x\n", /pre-push is a list of gates/],
+	] as const) {
+		const { built } = await build(declaringCape(declared));
+		await assert.rejects(built(), new RegExp(`^Error: greet-cape at [0-9a-f]{7}: .*${error.source}`), declared);
+	}
+});

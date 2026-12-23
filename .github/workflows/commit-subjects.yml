@@ -1,0 +1,69 @@
+name: Commit Subjects
+
+# A hero's optional backstop for its pull requests: core's exported checkCommitSubjects over the pull request's commits, against the
+# hero's config at its head, with the hook's messages. It builds core, seeds the hero with that build, then runs
+# scripts/check-commit-subjects.mjs, which imports the function from the build; no nosedive command checks anything.
+# It passes, saying so, while the hero's commit-subjects.check is off. A hero calls it from a workflow of its own:
+#
+#   on: pull_request
+#   jobs:
+#     commit-subjects:
+#       uses: KnowBoss/nosedive-core/.github/workflows/commit-subjects.yml@main
+#
+# @see kb/01a2a450-1872-76bf-a654-2f99885777f8.md
+on:
+  workflow_call:
+    inputs:
+      core-ref:
+        description: The nosedive-core ref to build and import the check from; best the one the hero is seeded with.
+        type: string
+        default: main
+      seed:
+        description: Seed the hero first, so the capes it wears are built and the buckets and pre-push gates they declare are known.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  commit-subjects:
+    name: Commit subjects
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: hero
+      - uses: actions/checkout@v5
+        with:
+          repository: KnowBoss/nosedive-core
+          ref: ${{ inputs.core-ref }}
+          persist-credentials: false
+          path: core
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Build core
+        working-directory: core
+        run: |
+          npm ci
+          npm run build
+      - name: Configure Git for seed
+        run: |
+          git config --global user.name "Commit Subjects CI"
+          git config --global user.email commit-subjects-ci@nosedive.invalid
+      - name: Seed the hero
+        if: ${{ inputs.seed }}
+        working-directory: hero
+        run: node ../core/dist/cli.js seed
+      - name: Check commit subjects
+        working-directory: hero
+        run: node ../core/scripts/check-commit-subjects.mjs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}

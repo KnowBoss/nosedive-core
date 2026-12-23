@@ -324,3 +324,48 @@ export function dockHero(kind = "hero") {
 		cache: (id: string) => cachePath(id === docked ? dockedOrigin : plainOrigin),
 	};
 }
+
+/**
+ * A seeded hero with a bare remote as origin, its trunk pushed, and its `commit-subjects` config set to `subjects` when given, in a
+ * `root(hero):` commit: `base` is its tip, which a check's range starts after; `change` commits files under a subject.
+ */
+export async function subjectsHero(label: string, subjects?: string) {
+	const dir = await tempBridge(label);
+	const remote = tempDir(`${label}-remote`);
+	git(["init", "--bare", "-q", remote], dir);
+	git(["remote", "add", "origin", remote.replace(/\\/g, "/")], dir);
+	if (subjects !== undefined) {
+		writeFileSync(join(dir, ".nosedive", "config.yaml"), `${readFileSync(join(dir, ".nosedive", "config.yaml"), "utf8")}commit-subjects:\n${subjects}`);
+		git(["commit", "-qam", "root(hero): check commit subjects"], dir);
+	}
+	git(["-c", "core.hooksPath=.git/hooks", "push", "-q", "origin", "HEAD:refs/heads/main"], dir);
+	const change = (subject: string, files: Record<string, string>) => {
+		for (const [file, text] of Object.entries(files)) {
+			mkdirSync(join(dir, dirname(file)), { recursive: true });
+			writeFileSync(join(dir, file), text);
+		}
+		git(["add", "-A"], dir);
+		git(["commit", "-q", "--allow-empty", "-m", subject], dir);
+		return git(["rev-parse", "--short", "HEAD"], dir);
+	};
+	return { dir, remote, base: git(["rev-parse", "HEAD"], dir), change };
+}
+
+/**
+ * Has a hero wear a cape named `name` whose build, recorded in its manifest for the running core, declares `declared`: commit buckets,
+ * fix hints, pre-push gates. No build is recorded when `declared` is undefined, so the cape is worn and not built.
+ */
+export async function wearDeclaringCape(hero: string, name: string, declared?: { buckets?: Record<string, string>; fix?: string[]; prePush?: { name: string; command: string; timeout: number }[] }): Promise<void> {
+	const origin = gitRepo(`${name}-origin`);
+	git(["commit", "-q", "--allow-empty", "-m", "a cape"], origin);
+	const repo = await registerRepo(hero, name, origin.replace(/\\/g, "/"));
+	setCapes(hero, [name]);
+	git(["add", "-A"], hero);
+	git(["commit", "-qm", `root(hero): wear ${name}`], hero);
+	if (!declared) return;
+	const path = join(hero, ".nosedive", "capes", "manifest.json");
+	const builds = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as unknown[]) : [];
+	const build = { id: mintUuid(), shortName: name, repo, ref: "", commit: "0".repeat(40), core: cape.id, coreVersion: cape.version, actions: {}, needs: {}, version: "test", builtAt: new Date().toISOString(), ...declared };
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, `${JSON.stringify([...builds, build], null, "\t")}\n`);
+}

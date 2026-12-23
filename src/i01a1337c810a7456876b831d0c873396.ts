@@ -21,6 +21,12 @@ export type CapeBuild = {
 	actions: Record<string, string>;
 	/** The kinds it declares: name to declaration (schema, dropWhen, links, version); missing from builds older than kinds. */
 	kinds?: Record<string, unknown>;
+	/** The file names its config declares as commit buckets, each to its bucket's name (see cape). */
+	buckets?: Record<string, string>;
+	/** The lines its config gives core's commit-subject refusals to end with, each as `Fix: <line>`. */
+	fix?: string[];
+	/** The pre-push gates its config declares, in its order: each a name, a shell command line and a timeout in seconds. */
+	prePush?: { name: string; command: string; timeout: number }[];
 	/** The capes it imports, by repo name: their ids. */
 	needs: Record<string, string>;
 	version: string;

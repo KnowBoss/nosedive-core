@@ -11,14 +11,17 @@ export type HeroDoc = NonNullable<ReturnType<typeof findKbDoc>> & { repoDir: str
 export type FeatTree = Map<string, { dir: string; parents: string[] }>;
 export type FeatWalk = { feats: FeatTree; docs: Map<string, HeroDoc> };
 
-/** Walks the hero's roots once, reading only the docs their `.feat` links reach; a root of kind cape and `parent.feat` links aside. */
-export function i01a1901e263b7209a4b5f39a71c568b3(bridge: Bridge): FeatWalk {
+/**
+ * Walks the hero's roots once, reading only the docs their `.feat` links reach; a root of kind cape and `parent.feat` links aside.
+ * `find` reads a doc by id in place of the hero's files, as a commit's tree holds it.
+ */
+export function i01a1901e263b7209a4b5f39a71c568b3(bridge: Bridge, find: (id: string) => HeroDoc | undefined = (id) => inHero(bridge, id)): FeatWalk {
 	const feats: FeatTree = new Map();
 	const docs = new Map<string, HeroDoc>();
 	const missing = new Set<string>();
 	const read = (id: string) => {
 		if (!docs.has(id) && !missing.has(id)) {
-			const doc = inHero(bridge, id);
+			const doc = find(id);
 			if (doc) docs.set(id, doc);
 			else missing.add(id);
 		}

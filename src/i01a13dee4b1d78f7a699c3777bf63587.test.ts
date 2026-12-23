@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
+import { i01a1335480c776ba8945020d0af333eb as mintUuid } from "./i01a1335480c776ba8945020d0af333eb.ts";
 import { checkedOut, gitRepo, ok, run, tempBridge } from "../test/harness.ts";
 
 test("reads only the directory's own config, so a checkout in a workspace reads as itself", async () => {
@@ -48,4 +49,13 @@ test("reads a config without roots as having none, its kb kb/ and its workspace 
 	assert.deepEqual(config.roots, []);
 	assert.equal(config.kbDir, join(dir, "kb"));
 	assert.equal(config.workspace, join(dir, "repos"));
+});
+
+test("reads a config's text as a commit holds it in place of the file, which need not exist", () => {
+	const dir = join(gitRepo("read-repo-config-text"), "nowhere");
+	const root = mintUuid();
+	const read = readRepoConfig(dir, `id: ${root}\nroots:\n  - kb/${root}.md\n`)!;
+	assert.equal(read.root, root);
+	assert.equal(read.kbDir, join(dir, "kb"));
+	assert.equal(readRepoConfig(dir), undefined, "the file itself is still not there");
 });
