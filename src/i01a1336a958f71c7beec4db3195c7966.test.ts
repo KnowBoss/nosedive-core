@@ -11,9 +11,9 @@ import { CANONICAL, git, greetCapeRepo, kbOf, ok, registerRepo, run, setCapes, t
 
 test("lists core's top-level actions, never internal functions", async () => {
 	const out = ok(await run([], tempDir("launch-help")));
-	assert.match(out, /^Usage: nosedive \[--at <target>\] <action> \[<args>\]\n\ncore\n {2}crud {2}Reads, mints and edits kb docs\n {2}dock {2}Checks out a repo[^\n]*\n {2}mint {2}Prints new uuid v7 ids/);
+        assert.match(out, /^Usage: nosedive \[--at <target>\] <action> \[<args>\]\n\ncore\n {2}crud +Reads, mints and edits kb docs\n {2}dock +Checks out a repo[^\n]*\n {2}mint +Prints new uuid v7 ids/);
 	assert.doesNotMatch(out, /\n {2}scaf /, "seed scaffolds now (seed-scaffolds-capes)");
-	assert.match(out, /\n {2}seed {2}Makes the current git repo a hero/);
+        assert.match(out, /\n {2}seed +Makes the current git repo a hero/);
 	assert.doesNotMatch(out, /match-usage|launch/);
 });
 
@@ -24,8 +24,8 @@ test("lists the actions of the capes config names under each cape, once built, f
 	assert.match(ok(await run(["help"], bridge)), /\n\ngreet-cape\n {2}not built: run `nosedive seed`\n/);
 	ok(await run(["seed"], bridge));
 	const help = ok(await run(["help"], bridge));
-	assert.match(help, /\n\ngreet-cape\n {2}greet {2}Greets\n/, "no version: plain help is the agent surface");
-	assert.match(ok(await run(["--help", "--more"], bridge)), /\n\ngreet-cape \S+\n {2}trunk at [0-9a-f]{12}, repo [0-9a-f-]{36}\n {2}greet {2}Greets\n/);
+        assert.match(help, /\n\ngreet-cape\n {2}greet +Greets\n/, "no version: plain help is the agent surface");
+        assert.match(ok(await run(["--help", "--more"], bridge)), /\n\ngreet-cape \S+\n {2}trunk at [0-9a-f]{12}, repo [0-9a-f-]{36}\n {2}greet +Greets\n/);
 	assert.doesNotMatch(help, /not built/);
 });
 
@@ -51,7 +51,7 @@ test("heads a cape in help by its short name, the name of its root doc, not its 
 	await registerRepo(bridge, "greet-cape", greetCapeRepo({ name: "greet" }));
 	setCapes(bridge, ["greet-cape"]);
 	ok(await run(["seed"], bridge));
-	assert.match(ok(await run(["help"], bridge)), /\n\ngreet\n {2}greet {2}Greets\n/);
+        assert.match(ok(await run(["help"], bridge)), /\n\ngreet\n {2}greet +Greets\n/);
 	assert.doesNotMatch(ok(await run(["help"], bridge)), /\n\ngreet-cape/);
 });
 
@@ -104,7 +104,10 @@ function toolCape(usages: { id: string; text: string; description?: { summary: s
 	const docId = "01a1335b-f253-7b80-ab64-d2f9a03c9634";
 	const id = "01a1335b-f30a-7dd2-a1d4-b675fd419238";
 	const doc = { kind: "action" as const, name: "tool", gist: "Does a thing", usages, top: true, text: "", body: "# Tool\n\n## Usage\n\nIts prose.\n" };
-	return { id, name: "nosedive-core", commit: "", version: "v", docs: { [docId]: doc }, index: { [namespacedUuid("tool", id)]: docId }, kinds: {} };
+	return {
+		id, name: "nosedive-core", commit: "", version: "v", docs: { [docId]: doc },
+		index: { [namespacedUuid("tool", id)]: docId, [namespacedUuid(docId, id)]: async () => {} }, kinds: {},
+	};
 }
 
 async function helpOf(cape: Cape, argv: string[]): Promise<{ code: number; out: string; err: string }> {
@@ -140,6 +143,17 @@ test("a usage with no block shows nothing beside it in --help, only its hash in 
 		"Does a thing\n\n  tool one\n    One.\n    hash: uabcd0000\n  tool three\n    hash: uffff2222\n\nIts prose.\n\nnosedive tool --help --more <u-hash> prints the rest of a usage's block.",
 	);
 	assert.equal(ok(await helpOf(cape, ["tool", "--help", "--more", "uffff2"])), "tool three\nhash: uffff2222\n\nDoes a thing\n\nIts impl file has no jsdoc block.");
+});
+
+test("a cape needing a newer core fails in one clear line naming both versions", async () => {
+	const cape = toolCape([{ id: "abcd0000000000000000000000000001", text: "tool" }]);
+	cape.name = "future-cape";
+	cape.version = "2026.12.23";
+	cape.minimumCore = "2027.1.4";
+	const result = await helpOf(cape, ["tool"]);
+	assert.equal(result.code, 1);
+	assert.equal(result.out, "");
+	assert.equal(result.err, "nosedive: future-cape needs core 2027.1.4 or newer; this is core 2026.12.23");
 });
 
 test("a build taken without its source still shows each usage's summary, attributes and hash, and its block", async () => {
@@ -253,11 +267,11 @@ test("lists an action a worn cape supersedes once, under the superseding cape, a
 	setCapes(bridge, ["old-greet", "new-greet"]);
 	ok(await run(["seed"], bridge));
 	const help = ok(await run(["help"], bridge));
-	assert.equal(help.match(/ {2}greet {2}Greets/g)?.length, 1, "listed once");
-	assert.match(help, /\n\nold-greet\n\nnew-greet\n {2}greet {2}Greets\n/);
-	assert.match(ok(await run(["--help", "--more"], bridge)), /\n\nnew-greet \S+\n[^\n]*\n {2}greet {2}Greets \(in place of old-greet's\)\n/);
+        assert.equal(help.match(/ {2}greet +Greets/g)?.length, 1, "listed once");
+        assert.match(help, /\n\nold-greet\n\nnew-greet\n {2}greet +Greets\n/);
+        assert.match(ok(await run(["--help", "--more"], bridge)), /\n\nnew-greet \S+\n[^\n]*\n {2}greet +Greets \(in place of old-greet's\)\n/);
 
 	// Without the link both stay listed, as the clash is the hero's to see.
 	setCapes(bridge, ["old-greet"]);
-	assert.match(ok(await run(["help"], bridge)), /\n\nold-greet\n {2}greet {2}Greets\n/, "a cape no worn cape supersedes lists its own");
+        assert.match(ok(await run(["help"], bridge)), /\n\nold-greet\n {2}greet +Greets\n/, "a cape no worn cape supersedes lists its own");
 });

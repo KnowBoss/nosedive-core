@@ -1,0 +1,2 @@
+import assert from "node:assert/strict"; import { test } from "node:test"; import { i15a0b2b873fe52608fb9716407d1006f } from "./i15a0b2b873fe52608fb9716407d1006f.ts"; import { tempBridge } from "../test/harness.ts";
+test("stores:push says when there are no stores", async () => { const cwd = await tempBridge("push-empty"), out: string[] = []; await i15a0b2b873fe52608fb9716407d1006f(undefined, false, { cwd, capes: [], out: (x) => out.push(x), err: () => {}, stdin: async () => "" }); assert.equal(out.at(-1), "no worn cape declares a store"); });
