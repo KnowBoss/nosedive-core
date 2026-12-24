@@ -1,10 +1,27 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative } from "node:path";
 import type { Ctx } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { i01a1335480c776ba8945020d0af333eb as mintUuid } from "./i01a1335480c776ba8945020d0af333eb.ts";
 import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import { declaredStore, demoStoreRoot, normalizeFolder, repoDoc, storeBindings, writeBindings } from "./i01a2a3ff34b9788ba83288ff73a46a80.ts";
+
+/**
+ * The gh executable stores:bind runs: NOSEDIVE_GH when set (an absolute path), else gh on PATH.
+ * Under the node test runner it refuses anything but an absolute NOSEDIVE_GH inside the temp dir, so no test reaches the real gh.
+ *
+ * @returns The executable to spawn.
+ */
+export function ghExecutable(): string {
+	const gh = process.env.NOSEDIVE_GH;
+	if (gh !== undefined && !isAbsolute(gh)) throw new Error(`NOSEDIVE_GH must be an absolute path, not ${gh}`);
+	if (process.env.NODE_TEST_CONTEXT !== undefined) {
+		const inside = gh !== undefined && !relative(tmpdir(), gh).startsWith("..") && !isAbsolute(relative(tmpdir(), gh));
+		if (!inside) throw new Error(`refusing to run gh under the test runner: set NOSEDIVE_GH to a stub inside ${tmpdir()} (got ${gh ?? "gh on PATH"})`);
+	}
+	return gh ?? "gh";
+}
 
 /**
  * Binds one declared store to a registered data repo.
@@ -21,10 +38,11 @@ export async function i2ad51e44911157dcaa786f704ebca29d(key: string, repo: strin
 	const bridge = findBridge(ctx.cwd)!;
 	if (options.create && options.public) throw new Error("--create always makes a private repo; do not give --public");
 	if (options.create) {
-		const made = spawnSync("gh", ["repo", "create", repo, "--private", "--confirm"], { cwd: bridge.dir, encoding: "utf8" });
-		if (made.status !== 0) throw new Error(`could not create private repo ${repo}: ${made.stderr.trim()}`);
-		const remote = spawnSync("gh", ["repo", "view", repo, "--json", "sshUrl", "--jq", ".sshUrl"], { cwd: bridge.dir, encoding: "utf8" });
-		if (remote.status !== 0) throw new Error(`created ${repo}, but could not read its URL: ${remote.stderr.trim()}`);
+		const gh = ghExecutable();
+		const made = spawnSync(gh, ["repo", "create", repo, "--private"], { cwd: bridge.dir, encoding: "utf8" });
+		if (made.status !== 0) throw new Error(`could not create private repo ${repo}: ${made.error?.message ?? made.stderr.trim()}`);
+		const remote = spawnSync(gh, ["repo", "view", repo, "--json", "sshUrl", "--jq", ".sshUrl"], { cwd: bridge.dir, encoding: "utf8" });
+		if (remote.status !== 0) throw new Error(`created ${repo}, but could not read its URL: ${remote.error?.message ?? remote.stderr.trim()}`);
 		const id = mintUuid(); mkdirSync(bridge.reposDir!, { recursive: true });
 		writeFileSync(join(bridge.reposDir!, `${id}.md`), `---\nkind: repo\nid: ${id}\nname: ${repo}\nmeta:\n  visibility: private\n  remotes:\n    origin: ${JSON.stringify(remote.stdout.trim())}\n---\n`);
 		ctx.out(`created private repo ${repo}`);

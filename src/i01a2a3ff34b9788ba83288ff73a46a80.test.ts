@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
-import { basename, delimiter, dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import type { Cape, Ctx } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { i01a1335480c776ba8945020d0af333eb as mintUuid } from "./i01a1335480c776ba8945020d0af333eb.ts";
@@ -8,7 +9,7 @@ import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge } from "./i01a1335485c6
 import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
 import { i01a17fba20d673c5b8dd8551943369a2 as removeDock } from "./i01a17fba20d673c5b8dd8551943369a2.ts";
 import { i01a2a3ff34b9788ba83288ff73a46a80 as resolveStore, pushStore, storeBindings, storeDockHolds } from "./i01a2a3ff34b9788ba83288ff73a46a80.ts";
-import { i2ad51e44911157dcaa786f704ebca29d as bind } from "./i2ad51e44911157dcaa786f704ebca29d.ts";
+import { ghExecutable, i2ad51e44911157dcaa786f704ebca29d as bind } from "./i2ad51e44911157dcaa786f704ebca29d.ts";
 import { id4fffd161d5b5695bda1de876e659459 as stores } from "./id4fffd161d5b5695bda1de876e659459.ts";
 import { i2f62d65a0fbe5b9eb6398c40048037a6 as unbind } from "./i2f62d65a0fbe5b9eb6398c40048037a6.ts";
 import { if4f0817c25635463a08bfe9c12671274 as reset } from "./if4f0817c25635463a08bfe9c12671274.ts";
@@ -94,19 +95,23 @@ test("stores:bind creates private, gates public and rebind, and leaves old and d
 	const created = fixture("bind-create", undefined), createdRemote = bareRemote("bind-create-made");
 	await assert.rejects(bind("app/data", "made", { create: true, public: true, rebind: false }, created.ctx), /--create always makes a private repo/);
 	const stub = tempDir("bind-gh"), calls = join(stub, "calls.txt");
-	copyFileSync(process.execPath, join(stub, "gh.exe"));
+	const ghStub = join(stub, process.platform === "win32" ? "gh.exe" : "gh");
+	copyFileSync(process.execPath, ghStub);
 	const preload = join(stub, "gh-stub.cjs");
 	writeFileSync(preload, `const fs = require("node:fs");\nconst path = require("node:path");\nconst args = [path.basename(process.argv[1] || ""), ...process.argv.slice(2)];\nfs.appendFileSync(${JSON.stringify(calls)}, args.join(" ") + "\\n");\nif (args[0] === "repo" && args[1] === "view") process.stdout.write(${JSON.stringify(`${createdRemote}\n`)});\nprocess.exit(0);\n`);
-	const oldPath = process.env.PATH, oldNodeOptions = process.env.NODE_OPTIONS;
-	process.env.PATH = `${stub}${delimiter}${oldPath ?? ""}`;
-	process.env.NODE_OPTIONS = `--require=${preload}`;
+	const oldGh = process.env.NOSEDIVE_GH, oldNodeOptions = process.env.NODE_OPTIONS;
 	try {
+		process.env.NOSEDIVE_GH = "gh"; assert.throws(() => ghExecutable(), /must be an absolute path/);
+		delete process.env.NOSEDIVE_GH; assert.throws(() => ghExecutable(), /refusing to run gh under the test runner/);
+		process.env.NOSEDIVE_GH = join(tmpdir(), "..", "outside-gh"); assert.throws(() => ghExecutable(), /refusing to run gh under the test runner/);
+		process.env.NOSEDIVE_GH = ghStub;
+		process.env.NODE_OPTIONS = `--require=${preload}`;
 		await bind("app/data", "made", { create: true, public: false, rebind: false }, created.ctx);
 	} finally {
-		if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
+		if (oldGh === undefined) delete process.env.NOSEDIVE_GH; else process.env.NOSEDIVE_GH = oldGh;
 		if (oldNodeOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = oldNodeOptions;
 	}
-	assert.match(readFileSync(calls, "utf8"), /^repo create made --private --confirm\r?\nrepo view made --json sshUrl --jq \.sshUrl/m);
+	assert.match(readFileSync(calls, "utf8"), /^repo create made --private\r?\nrepo view made --json sshUrl --jq \.sshUrl/m);
 	const made = join(created.dir, ".nosedive", "repos");
 	const madeFile = readdirSync(made).find((file) => readFileSync(join(made, file), "utf8").includes("name: made"));
 	assert.ok(madeFile);

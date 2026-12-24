@@ -47,6 +47,10 @@ export function tempDir(label: string): string {
 // Repo caches are the user's; a test's go in a user dir of its own.
 process.env.NOSEDIVE_USER_DIR = tempDir("user");
 
+// No test may reach the real gh: the default NOSEDIVE_GH is a missing stub in scratch, so a stray call fails loudly.
+// A test that needs gh points NOSEDIVE_GH at its own absolute stub.
+process.env.NOSEDIVE_GH = join(tempDir("gh"), "missing-gh");
+
 // A stub npx keeps a shim pinned to a published core from fetching it during test pushes.
 // A shim pinned to the source launcher still runs the actual gate.
 /** The PATH the tests were started with, before the stub npx: the real npx is on it. */
