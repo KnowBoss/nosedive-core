@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { parseDocument } from "yaml";
 import type { Cape, Ctx } from "./i01a1336a958f71c7beec4db3195c7966.ts";
@@ -8,6 +7,7 @@ import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge } from "./i01a1335485c6
 import { i01a13354850c7ba3ba5b8ac41a7b6b11 as listKbDocs } from "./i01a13354850c7ba3ba5b8ac41a7b6b11.ts";
 import type { Bridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import { i01a141f869bf7f76b5bc81aa991ff9b9 as configuredCapes } from "./i01a141f869bf7f76b5bc81aa991ff9b9.ts";
+import { userDir as nosediveUserDir } from "./i01a15baf13e27bd88dc880d4871f2210.ts";
 
 export type StoreMode = "live" | "demo";
 export type SaveOutcome =
@@ -20,7 +20,17 @@ export type StoreBinding = { repo: string; folder: string };
 
 const locks = new Map<string, Promise<void>>();
 function userDir(): string {
-	return resolve(process.env.NOSEDIVE_USER_DIR || join(homedir(), ".nosedive"));
+	return resolve(nosediveUserDir());
+}
+
+/** Where a store's demo data lives: its bare remote and checkout sit under here. */
+export function demoStoreRoot(bridge: Bridge, cape: string, name: string): string {
+	return join(userDir(), "demo", bridge.id!, cape, name);
+}
+
+/** Where a bound store's repo is checked out for this hero. */
+export function storeDock(bridge: Bridge, docId: string): string {
+	return join(userDir(), "docks", bridge.id!, docId);
 }
 
 function hero(ctx?: Pick<Ctx, "cwd">): Bridge {
@@ -155,12 +165,12 @@ function assertDemoRemote(remote: string): void {
 }
 
 function demoCheckout(bridge: Bridge, cape: string, name: string): { dir: string; remote: string } {
-	const root = join(userDir(), "demo", bridge.id!, cape, name);
+	const root = demoStoreRoot(bridge, cape, name);
 	const remote = join(root, "remote.git");
 	const dir = join(root, "data");
 	if (!existsSync(remote)) {
 		mkdirSync(root, { recursive: true });
-		const made = spawnSync("git", ["init", "-q", "--bare", remote], { encoding: "utf8" });
+		const made = spawnSync("git", ["init", "-q", "--bare", "--initial-branch=main", remote], { encoding: "utf8" });
 		if (made.status !== 0) throw new Error(`could not make demo store remote: ${made.stderr.trim()}`);
 	}
 	ensureCheckout(dir, remote, true);
@@ -241,7 +251,7 @@ export function i01a2a3ff34b9788ba83288ff73a46a80(cape: Cape, name: string, opti
 		mode = "live";
 		const doc = repoDoc(bridge, binding.repo);
 		repo = doc.name; folder = binding.folder; remote = doc.remote;
-		dock = join(userDir(), "docks", bridge.id!, doc.id);
+		dock = storeDock(bridge, doc.id);
 		ensureCheckout(dock, remote, false);
 		dir = folder === "." ? dock : join(dock, ...folder.split("/"));
 		mkdirSync(dir, { recursive: true });
@@ -284,7 +294,7 @@ export function writeBindings(bridge: Bridge, bindings: Record<string, StoreBind
 }
 
 export function removeDemoStore(bridge: Bridge, cape: string, name: string): string {
-	const root = join(userDir(), "demo", bridge.id!, cape, name);
+	const root = demoStoreRoot(bridge, cape, name);
 	const demoRoot = join(userDir(), "demo", bridge.id!) + sep;
 	if (!(root + sep).startsWith(demoRoot)) throw new Error(`refusing to reset outside ${demoRoot}`);
 	rmSync(root, { recursive: true, force: true });

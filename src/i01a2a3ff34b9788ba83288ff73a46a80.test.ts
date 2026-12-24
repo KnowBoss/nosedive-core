@@ -136,6 +136,26 @@ test("stores:bind creates private, gates public and rebind, and leaves old and d
 	assert.equal(readFileSync(join(demoStore.dir, "stays.md"), "utf8"), "demo data\n");
 });
 
+test("stores:bind finds demo data under ~/.nosedive when NOSEDIVE_USER_DIR is unset", async () => {
+	const saved = { user: process.env.NOSEDIVE_USER_DIR, home: process.env.HOME, profile: process.env.USERPROFILE }, home = tempDir("bind-demo-home");
+	delete process.env.NOSEDIVE_USER_DIR; process.env.HOME = home; process.env.USERPROFILE = home;
+	try {
+		const demo = fixture("bind-demo-home-dir", undefined); const demoStore = resolveStore(cape, "data", { ctx: demo.ctx, quiet: true });
+		const root = join(home, ".nosedive", "demo", demo.id, "app", "data");
+		assert.ok(demoStore.dir.startsWith(root));
+		writeFileSync(join(demoStore.dir, "stays.md"), "demo data\n"); assert.equal((await demoStore.save("demo data")).code, 0);
+		demo.ctx.stdin = async () => "no";
+		await assert.rejects(bind("app/data", "data", { create: false, public: false, rebind: false }, demo.ctx), /binding cancelled/);
+		assert.ok(demo.lines.some((line) => line.includes(`demo data stays at ${root}`)));
+		assert.equal(storeBindings(findBridge(demo.dir)!)["app/data"], undefined);
+		demo.ctx.stdin = async () => "yes";
+		await bind("app/data", "data", { create: false, public: false, rebind: false }, demo.ctx);
+		assert.equal(storeBindings(findBridge(demo.dir)!)["app/data"]?.repo, "data");
+	} finally {
+		for (const [name, value] of [["NOSEDIVE_USER_DIR", saved.user], ["HOME", saved.home], ["USERPROFILE", saved.profile]] as const) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+	}
+});
+
 test("two stores share one repo without staging each other and folder dot gets its own repo", async () => {
 	const f = fixture("store-shared", "data"); const config = join(f.dir, ".nosedive", "config.yaml");
 	writeFileSync(config, `${readFileSync(config, "utf8")}  app/other:\n    repo: data\n    folder: app/other\n`);

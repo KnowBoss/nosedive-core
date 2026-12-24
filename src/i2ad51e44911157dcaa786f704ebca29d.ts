@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Ctx } from "./i01a1336a958f71c7beec4db3195c7966.ts";
 import { i01a1335480c776ba8945020d0af333eb as mintUuid } from "./i01a1335480c776ba8945020d0af333eb.ts";
 import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
-import { declaredStore, normalizeFolder, repoDoc, storeBindings, writeBindings } from "./i01a2a3ff34b9788ba83288ff73a46a80.ts";
+import { declaredStore, demoStoreRoot, normalizeFolder, repoDoc, storeBindings, writeBindings } from "./i01a2a3ff34b9788ba83288ff73a46a80.ts";
 
 /**
  * Binds one declared store to a registered data repo.
@@ -37,7 +37,8 @@ export async function i2ad51e44911157dcaa786f704ebca29d(key: string, repo: strin
 	const clashes = Object.entries(bindings).filter(([other, binding]) => other !== key && binding.repo === repo && (binding.folder === folder || binding.folder === "." || folder === "." || binding.folder.startsWith(`${folder}/`) || folder.startsWith(`${binding.folder}/`)));
 	if (clashes.length && !options.rebind) throw new Error(`${repo} ${folder} is already bound to ${clashes.map(([other]) => other).join(", ")}; use --rebind to transfer it`);
 	for (const [other] of clashes) delete bindings[other];
-	const demo = join(process.env.NOSEDIVE_USER_DIR || "", "demo", bridge.id!, ...key.split("/"));
+	const [capePart, storePart] = key.split("/") as [string, string];
+	const demo = demoStoreRoot(bridge, capePart, storePart);
 	if (existsSync(demo)) {
 		ctx.out(`demo data stays at ${demo} and is not copied; bind anyway? [y/N]`);
 		if (!/^y(?:es)?$/i.test((await ctx.stdin()).trim())) throw new Error("binding cancelled; demo data was left in place");
