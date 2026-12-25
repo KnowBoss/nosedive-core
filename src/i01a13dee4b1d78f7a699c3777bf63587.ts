@@ -5,11 +5,12 @@ import type { Bridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 
 const QUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.md$/i;
 
-export function i01a13dee4b1d78f7a699c3777bf63587(dir: string): Bridge | undefined {
+/** `source` is the config's text as some commit holds it, read in place of the file, which then need not exist. */
+export function i01a13dee4b1d78f7a699c3777bf63587(dir: string, source?: string): Bridge | undefined {
 	const nosedive = join(dir, ".nosedive");
 	const configPath = join(nosedive, "config.yaml");
-	if (!existsSync(configPath)) return undefined;
-	const config = (parse(readFileSync(configPath, "utf8")) ?? {}) as Record<string, unknown>;
+	if (source === undefined && !existsSync(configPath)) return undefined;
+	const config = (parse(source ?? readFileSync(configPath, "utf8")) ?? {}) as Record<string, unknown>;
 	const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
 	const roots = (Array.isArray(config.roots) ? config.roots : []).flatMap((entry: unknown) => {

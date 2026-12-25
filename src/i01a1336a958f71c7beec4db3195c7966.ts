@@ -12,6 +12,7 @@ import { i01a1335487e477549d84a6fc2c901bf6 as describeCapeSource } from "./i01a1
 import { i01a204bc1c1c7395b331c57a3a342b05 as legacyHeroGuard } from "./i01a204bc1c1c7395b331c57a3a342b05.ts";
 import { i01a13a6aba3a763595bd67a4ee4d47bf as findRoot } from "./i01a13a6aba3a763595bd67a4ee4d47bf.ts";
 import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig, selectRoot } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
+import { i01a2a450187276bfa6542f99885777f8 as checkPushedRef, trunkRefs } from "./i01a2a450187276bfa6542f99885777f8.ts";
 import type { Bridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import type { EditedDoc, KbEdit } from "./i01a14ab1d36771eea2bc6f13bdeb0526.ts";
 
@@ -247,14 +248,14 @@ export function consoleCtx(capes: Cape[]): Ctx {
 }
 
 /**
- * Reject temporary CRUD subjects in the commit range of each update Git passes on stdin. In a hero, also reject a local
- * branch of another name pushed to the trunk.
+ * Checks the commit subjects of each update Git passes on stdin as check-commit-subjects judges them, refusing with every refusal at once.
+ * In a hero, also reject a local branch of another name pushed to the trunk.
  */
 async function checkPushSubjects(remote: string | undefined, destination: string | undefined, ctx: Ctx): Promise<void> {
 	const git = (args: string[], input?: string) => spawnSync("git", ["--no-replace-objects", ...args], {
 		cwd: ctx.cwd, encoding: "utf8", input,
 	});
-	const trunks = heroTrunks(remote, ctx.cwd, git);
+	const trunks = heroTrunks(remote, ctx.cwd);
 	// Consult the push URL once when Git supplies no usable old commit. Tracking
 	// refs may be stale or describe a different server. If lookup fails, scan all history.
 	let published: string | undefined;
@@ -276,6 +277,7 @@ async function checkPushSubjects(remote: string | undefined, destination: string
 			return oid ? [`^${oid}\n`] : [];
 		}).join("");
 	}
+	const refusals: string[] = [];
 	for (const line of (await ctx.stdin()).split(/\r?\n/)) {
 		if (!line.trim()) continue;
 		const update = /^(\S+) ([0-9a-f]+) (\S+) ([0-9a-f]+)$/.exec(line);
@@ -299,23 +301,26 @@ async function checkPushSubjects(remote: string | undefined, destination: string
 		}
 		const remoteTip = git(["rev-parse", "--verify", "--quiet", `${remoteOid}^{commit}`]);
 		const exclusions = remoteTip.status === 0 ? `^${remoteTip.stdout.trim()}\n` : (published ??= publishedExclusions());
-		const log = git(
-			["log", "--no-show-signature", "--no-notes", "--format=%h %s", "--grep=^crud:", localTip.stdout.trim(), "--stdin", "--"],
-			exclusions,
-		);
-		if (log.status !== 0) throw new Error(`cannot inspect commits for push to ${remoteRef}: ${log.stderr?.trim() || log.error?.message || "git log failed"}`);
-		const blocked = log.stdout.split(/\r?\n/).filter((commit) => /^[0-9a-f]+ crud:/.test(commit));
-		if (blocked.length) {
-			throw new Error(`push to ${remoteRef} blocked by crud: commit subjects:\n${blocked.join("\n")}\nRewrite them as feat(<name>): <commit-gist> before pushing.`);
-		}
+		// On a branch the hero's config names, every subject against its files' bucket and the worn capes' gates; elsewhere crud: alone.
+		const verdict = await checkPushedRef({
+			repoDir: ctx.cwd,
+			ref: remoteRef,
+			head: localTip.stdout.trim(),
+			exclude: exclusions.split("\n").flatMap((line) => (line.startsWith("^") ? [line.slice(1)] : [])),
+			branch: remoteRef.startsWith("refs/heads/") ? remoteRef.slice("refs/heads/".length) : null,
+			remote,
+			core: ctx.capes[0]!,
+		});
+		refusals.push(...verdict.refusals);
 	}
+	if (refusals.length) throw new Error(refusals.join("\n"));
 }
 
 /**
  * The remote refs a local branch of another name may not be pushed to: the trunk, when the checkout is a hero's (its config
  * names a workspace), else none. The trunk is the branch the remote's HEAD names, as last fetched, else main and master.
  */
-function heroTrunks(remote: string | undefined, cwd: string, git: (args: string[]) => { status: number | null; stdout: string }): string[] {
+function heroTrunks(remote: string | undefined, cwd: string): string[] {
 	let hero = false;
 	try {
 		hero = readRepoConfig(cwd)?.workspace !== undefined;
@@ -323,10 +328,7 @@ function heroTrunks(remote: string | undefined, cwd: string, git: (args: string[
 		// A config nosedive can't read is no hero's to guard; the push goes on as it would without the hook.
 	}
 	if (!hero) return [];
-	const prefix = `refs/remotes/${remote}/`;
-	const head = remote ? git(["symbolic-ref", "--quiet", `${prefix}HEAD`]) : undefined;
-	const named = head?.status === 0 ? head.stdout.trim() : "";
-	return named.startsWith(prefix) ? [`refs/heads/${named.slice(prefix.length)}`] : ["refs/heads/main", "refs/heads/master"];
+	return trunkRefs(cwd, remote);
 }
 
 function findAction(capes: Cape[], name: string) {
