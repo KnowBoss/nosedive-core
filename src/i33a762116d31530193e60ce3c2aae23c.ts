@@ -5,13 +5,13 @@ import { cacheGit, cachePath, origin, userDir } from "./i01a15baf13e27bd88dc880d
 import { expired, readProvenance } from "./i01a2c21bd9a37334bd25ff79773250fb.ts";
 
 /**
- * Checks the registered repo's cached worktrees and their provenance, without fetching or writing.
+ * Audits all worktrees in the registered repo's existing caches, without fetching or writing.
  *
  * Reports missing or invalid provenance and unlocked dependencies as failures; expiry is information only.
  * @param ctx What pass gives the gate: the registered repo doc and its bridge.
  * @returns Nothing; prints the report, then refuses if any worktree needs a look or has an unlocked dependency.
  */
-export async function i78ddf929e50e55ada5261523fb50265f(ctx: GateCtx): Promise<void> {
+export async function i33a762116d31530193e60ce3c2aae23c(ctx: GateCtx): Promise<void> {
 	const { bridge, doc } = ctx;
 	// Read both cache spellings, if both exist. Never call fetchCache, which can fetch or move a legacy cache.
 	const caches = [cachePath(origin(bridge, doc)), join(userDir(), "cache", `${doc.id}.git`)].filter(existsSync);
