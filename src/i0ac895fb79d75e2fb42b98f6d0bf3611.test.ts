@@ -25,7 +25,7 @@ test("docks at a tag or commit the cache has, refusing a head it has not", async
 	commitAll(origins.plain, { "more.md": "more\n" });
 	await dockAt("plain", "v1", ctx);
 	assert.equal(head(at("plain")), first);
-	assert.match(out.join("\n"), /: detached at v1 \w+$/);
+	assert.match(out.join("\n"), /: detached at v1 \w+$/m);
 	await dockAt("plain", first.slice(0, 10), ctx);
 	assert.equal(head(at("plain")), first);
 	await assert.rejects(dockAt("plain", "nowhere", ctx), /plain has no nowhere to dock/);

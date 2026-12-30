@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { i9dfd0b735ec95af1948f2b3311749c52 as dock } from "./i9dfd0b735ec95af1948f2b3311749c52.ts";
 import { bareGit, commitAll, dockHero, git, ok, registerRepo, run, tempDir } from "../test/harness.ts";
+import { readProvenance } from "./i01a2c21bd9a37334bd25ff79773250fb.ts";
 
 const head = (dir: string) => git(["rev-parse", "HEAD"], dir);
 const detached = (dir: string) => assert.equal(git(["rev-parse", "--abbrev-ref", "HEAD"], dir), "HEAD");
@@ -539,4 +540,30 @@ test("--at workspace goes only with dock when the workspace is not there yet, an
 	const head = await run(["--at", "workspace", "dock", "plain", "--head", "main"], tree);
 	assert.match(head.err, /--head does not go with --at workspace/);
 	assert.equal(existsSync(join(tree, "workspace")), false);
+});
+
+test("records each dock's provenance in its admin dir as it docks, says where on stderr, and keeps what is there on a second dock", async () => {
+	const { ids, ctx, out, at } = dockHero();
+	process.env.NOSEDIVE_CREATOR = "claude:tess-ashby";
+	try {
+		await dock(ids.docked, undefined, ctx);
+	} finally {
+		delete process.env.NOSEDIVE_CREATOR;
+	}
+	const hero = readProvenance(at("docked"))!;
+	assert.equal(hero.purpose, "writable dock of docked");
+	assert.equal(hero.creator, "claude:tess-ashby");
+	assert.equal(hero.removeWhen, "never");
+	assert.deepEqual(hero.link, [`kb:${ids.docked}`]);
+	assert.ok(out.some((line) => line === `dock: provenance ${hero.path}: writable dock of docked`));
+	await dock(ids.docked, undefined, ctx);
+	assert.equal(readProvenance(at("docked"))!.creator, "claude:tess-ashby");
+	assert.equal(readProvenance(at("docked"))!.created, hero.created);
+	const { ctx: ctx2, ids: ids2, at: at2 } = dockHero("cape");
+	await dock(ids2.feat, undefined, ctx2);
+	const plain = readProvenance(at2("plain"))!;
+	assert.equal(plain.purpose, "read-only dock of plain");
+	assert.equal(plain.creator, "nosedive:dock");
+	assert.equal(plain.removeWhen, undefined);
+	assert.ok(plain.link!.includes(`kb:${ids2.plain}`) && plain.link!.includes(`kb:${ids2.feat}`) && plain.link!.some((link) => link.startsWith("feat:") && link.endsWith("/some-feat")));
 });

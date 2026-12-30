@@ -12,6 +12,7 @@ import { i01a1335482f876d6808aec457f512e80 as readKbDoc } from "./i01a1335482f87
 import { scopeEntries } from "./i01a18e2a3b4b798d98068d4778a158e6.ts";
 import { cacheGit, cachePath, fetchCache, hasRelativeOrigin, origin, remoteKey, userDir } from "./i01a15baf13e27bd88dc880d4871f2210.ts";
 import { i01a13c760de87562b4738946402010b8 as checkoutPath, pathComponent } from "./i01a13c760de87562b4738946402010b8.ts";
+import { i01a2c21bd9a37334bd25ff79773250fb as writeProvenance, type Provenance } from "./i01a2c21bd9a37334bd25ff79773250fb.ts";
 
 const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,7 +39,8 @@ export async function i9dfd0b735ec95af1948f2b3311749c52(ref: string, head: strin
 
 	const found = find(hero, repos, ref);
 	const wanted = found.repo ? [{ doc: found.repo, workBranch: undefined }] : scoped(found.feat!, repos);
-	if (atWorkspace(hero)) return intoWorkspace(hero, wanted.map(({ doc }) => doc), { head, branch }, ctx);
+	const links = found.feat ? [`feat:${hero.id}/${String(found.feat.fm.name)}`, `kb:${String(found.feat.fm.id)}`] : [];
+	if (atWorkspace(hero)) return intoWorkspace(hero, wanted.map(({ doc }) => doc), { head, branch }, ctx, links);
 	if (branch !== undefined) throw new Error(`dock --branch puts repos on a branch in the hero's workspace: run it as nosedive --at workspace dock ${ref} --branch ${branch}`);
 	const ats = wanted.map(({ doc }) => dockPath(hero, doc));
 	if (!mayDock(hero)) {
@@ -59,7 +61,7 @@ export async function i9dfd0b735ec95af1948f2b3311749c52(ref: string, head: strin
 	// Every dock is checked before any is moved, so a refusal moves none.
 	const refused = plans.flatMap(refusal);
 	if (refused.length > 0) throw new Error(refused.join("\n"));
-	for (const each of plans) place(each, ctx);
+	for (const each of plans) place(each, ctx, links);
 }
 
 /** The hero `ctx` runs in. */
@@ -194,7 +196,7 @@ type Placement = { name: string; repoId: string; at: string; cache: string; trun
  * Only the hero's main checkout, an official dock of it, or a worktree of either may: a thread tree is such a worktree. Every checkout is
  * checked before any is made, and one already there on the branch is left as it is.
  */
-function intoWorkspace(hero: Bridge, docs: RepoDoc[], { head, branch }: { head?: string; branch?: string }, ctx: Ctx): void {
+function intoWorkspace(hero: Bridge, docs: RepoDoc[], { head, branch }: { head?: string; branch?: string }, ctx: Ctx, links: string[] = []): void {
 	const workspace = hero.workspace!;
 	if (head !== undefined) throw new Error(`a workspace dock is on a branch, so --head does not go with --at workspace: dock without --at to read a head`);
 	// A worktree's relative origins are read from the checkout it is a worktree of, so its repos share that checkout's caches.
@@ -215,7 +217,10 @@ function intoWorkspace(hero: Bridge, docs: RepoDoc[], { head, branch }: { head?:
 	// As seed makes it: the workspace ignores everything in it, itself included, so nothing checked out there is committed to the tree.
 	mkdirSync(workspace, { recursive: true });
 	if (!existsSync(join(workspace, ".gitignore"))) writeFileSync(join(workspace, ".gitignore"), "*\n");
-	for (const each of placements) placeInWorkspace(each, ctx);
+	for (const each of placements) {
+		placeInWorkspace(each, ctx);
+		record(each.at, { purpose: `workspace checkout of ${each.name} on ${each.branch} for hero ${hero.id}`, link: [`kb:${each.repoId}`, ...links] }, ctx);
+	}
 }
 
 /** Why a repo cannot be checked out in the workspace on its branch, if it cannot. */
@@ -387,7 +392,7 @@ function refusal({ name, repoId, at, cache, branch, shown, commit }: Plan): stri
 	return branch && !git(at, "merge-base", "--is-ancestor", "HEAD", commit).ok ? [`${at} is detached at a commit that ${shown} lacks, so it was not moved onto ${branch}`] : [];
 }
 
-function place({ name, repoId, at, cache, trunk, branch, shown, commit, note }: Plan, ctx: Ctx): void {
+function place({ name, repoId, at, cache, trunk, branch, shown, commit, note }: Plan, ctx: Ctx, links: string[] = []): void {
 	if (note) ctx.err(note);
 	const there = existsSync(at);
 	if (branch) {
@@ -418,11 +423,28 @@ function place({ name, repoId, at, cache, trunk, branch, shown, commit, note }: 
 		if (!ff.ok) ctx.err(`dock: ${at} cannot be fast-forwarded to origin/${trunk}, so it was left as it is: ${ff.text}`);
 		if (checkoutWarning) ctx.err(checkoutWarning);
 		ctx.out(`${at}: on ${branch} at ${short(at)}\nnosedive seed there builds its capes`);
+		record(at, { purpose: `writable dock of ${name}`, link: [`kb:${repoId}`, ...links], removeWhen: "never" }, ctx);
 		return;
 	}
 	if (there) must(git(at, "checkout", "-q", "--detach", commit), `cannot move ${at} to ${shown}`);
 	else add(cache, at, name, ["--detach", at, commit]);
 	ctx.out(`${at}: detached at ${shown} ${short(at)}`);
+	record(at, { purpose: `read-only dock of ${name}`, link: [`kb:${repoId}`, ...links] }, ctx);
+}
+
+/**
+ * Records why a dock is there, in the same step that places it, and says where and why on stderr, since stdout is the dock report.
+ * Keys a person or an earlier dock set are kept. A failed write is reported and docking goes on: a worktree with no provenance needs a look.
+ * @see kb/01a2c21b-d9a3-7334-bd25-ff79773250fb.md
+ */
+function record(at: string, fields: Omit<Provenance, "creator" | "session">, ctx: Ctx): void {
+	const { NOSEDIVE_CREATOR: creator, NOSEDIVE_SESSION: session } = process.env;
+	try {
+		const { path } = writeProvenance(at, { ...fields, creator: creator || "nosedive:dock", ...(session ? { session } : {}) });
+		ctx.err(`dock: provenance ${path}: ${fields.purpose}`);
+	} catch (error) {
+		ctx.err(`dock: warning: no provenance recorded for ${at}: ${(error as Error).message}`);
+	}
 }
 
 /** Only the dock branch selects this push remote. The upstream still points at trunk. */

@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { commitAll, dockHero, git, ok, run, tempDir } from "../test/harness.ts";
+import { readProvenance } from "./i01a2c21bd9a37334bd25ff79773250fb.ts";
 
 const head = (dir: string) => git(["rev-parse", "HEAD"], dir);
 
@@ -40,4 +41,14 @@ test("--branch starts a branch origin lacks at trunk, and goes only with --at wo
 
 	const taken = await run(["--at", "workspace", "dock", "docked", "--branch", "bad..name"], tree);
 	assert.match(taken.err, /bad\.\.name is no branch name/);
+});
+
+test("--branch records the workspace checkout's provenance, naming its branch and repo", async () => {
+	const { tree, ids, heroId } = detachedTree();
+	const result = await run(["--at", "workspace", "dock", "plain", "--branch", "work/plain"], tree);
+	ok(result);
+	const recorded = readProvenance(join(tree, "workspace", "plain"))!;
+	assert.equal(recorded.purpose, `workspace checkout of plain on work/plain for hero ${heroId}`);
+	assert.deepEqual(recorded.link, [`kb:${ids.plain}`]);
+	assert.match(result.err, /dock: provenance .*nosedive-provenance: workspace checkout of plain on work\/plain/);
 });
