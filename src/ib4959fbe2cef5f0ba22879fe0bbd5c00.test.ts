@@ -2,15 +2,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { i01a133548178739398941123114401ad as usageId } from "./i01a133548178739398941123114401ad.ts";
 import { i01a1336cb234701bb0338faf5183960c as codeSection } from "./i01a1336cb234701bb0338faf5183960c.ts";
 import { i01a13dee4b1d78f7a699c3777bf63587 as readRepoConfig } from "./i01a13dee4b1d78f7a699c3777bf63587.ts";
 import { i01a1335485c67c95b7efdf2f0e03cfd6 as findBridge } from "./i01a1335485c67c95b7efdf2f0e03cfd6.ts";
 import { i01a13354845c7253a55b60bba87285d8 as findKbDoc } from "./i01a13354845c7253a55b60bba87285d8.ts";
-import { i01a15baf13e27bd88dc880d4871f2210 as hydrateRepo } from "./i01a15baf13e27bd88dc880d4871f2210.ts";
-import { CANONICAL, git, gitRepo, greetCapeRepo, ok, registerRepo, run, setCapes, tempBridge, tempDir, kbOf } from "../test/harness.ts";
+import { i01a15baf13e27bd88dc880d4871f2210 as hydrateRepo, cachePath, userDir } from "./i01a15baf13e27bd88dc880d4871f2210.ts";
+import { i01a2c21bd9a37334bd25ff79773250fb as writeProvenance, provenancePath } from "./i01a2c21bd9a37334bd25ff79773250fb.ts";
+import { CANONICAL, bareGit, commitAll, git, gitRepo, greetCapeRepo, ok, registerRepo, run, setCapes, tempBridge, tempDir, kbOf } from "../test/harness.ts";
 
 const ROOT = "01a14b36-0cfd-7521-ae18-bece3dfaa6cf";
 const STAMP = "01a14b36-0faa-71c7-bf35-9e1af7f29d0b";
@@ -292,4 +293,108 @@ test("a committed fn that throws leaves the commit, fails the pass on stderr, an
 	assert.match(lines[4]!, new RegExp(`^A ${sha} `));
 	assert.equal(lines.length, 6, "B printed nothing");
 	assert.match(failed.err, /^nosedive: .*B blew/);
+});
+
+/** A bare cache with three linked worktrees: one recorded and locked, one recorded and expired, one with no provenance. */
+async function provenanceCache(legacy = false) {
+	const origin = gitRepo("prov-list-origin");
+	commitAll(origin, { "README.md": "hi\n" });
+	const bridge = await tempBridge("prov-list-hero");
+	const repo = await registerRepo(bridge, "subject-repo", relative(bridge, origin));
+	git(["add", "-A"], bridge);
+	git(["commit", "-qm", "register subject repo"], bridge);
+	const bare = legacy ? join(userDir(), "cache", `${repo}.git`) : cachePath(origin);
+	mkdirSync(dirname(bare), { recursive: true });
+	git(["clone", "-q", "--bare", origin, bare], origin);
+	const root = tempDir("prov-list-wts");
+	const wt = (name: string) => {
+		const at = join(root, name);
+		bareGit(["worktree", "add", "-q", "-b", name, at, "main"], bare);
+		return at;
+	};
+	const kept = wt("kept");
+	const old = wt("old");
+	const bare1 = wt("bare1");
+	writeProvenance(kept, { purpose: "runs the tasks", creator: "pilot", link: ["kb:01a2be79-e2e2-7fac-ae91-780bd117149b"], dependsOn: ["schtask:mi-tasks"], removeWhen: "never" });
+	writeProvenance(old, { purpose: "an old job", creator: "codex:job", session: "j-1", link: ["job:j-1"], removeWhen: "job done", expires: "2026-01-01" });
+	return { bridge, repo, bare, kept, old, bare1 };
+}
+
+test("lists each worktree of a bare cache with its provenance and lock, marking expired and the ones that need a look", async () => {
+	const { bridge, repo, kept, old, bare1 } = await provenanceCache();
+	const result = await run(["pass", "--check-provenance", repo], bridge);
+	assert.equal(result.code, 1, "an unrecorded worktree fails the gate");
+	const out = result.out;
+	const lines = out.split("\n");
+	const block = (at: string) => {
+		const start = lines.findIndex((line) => line.startsWith(`${at.replace(/\\/g, "/")} (`) || line.startsWith(`${at} (`));
+		assert.ok(start >= 0, `${at} is listed:\n${out}`);
+		const end = lines.findIndex((line, i) => i > start && !line.startsWith("  "));
+		return lines.slice(start, end).join("\n");
+	};
+	assert.match(block(kept), /^\S.* \(kept\) locked: runs the tasks; see nosedive-provenance\n  purpose: runs the tasks\n  created: .+\n  creator: pilot\n  removeWhen: never\n  link: kb:01a2be79-e2e2-7fac-ae91-780bd117149b\n  dependsOn: schtask:mi-tasks$/);
+	assert.match(block(old), /\(old\)\n  purpose: an old job\n[\s\S]*  session: j-1\n  removeWhen: job done\n  link: job:j-1\n  expires: 2026-01-01 \(expired\)$/);
+	assert.match(block(bare1), /\(bare1\)\n  needs a look: no valid provenance$/);
+	assert.equal(lines.at(-1), "3 worktrees: 2 with provenance, 1 need a look, 1 expired");
+	assert.doesNotMatch(out, /\bsafe\b|\bremove\b/i);
+});
+
+test("checks a legacy cache without moving it and flags an unlocked dependency", async () => {
+	const { bridge, repo, kept, bare, bare1 } = await provenanceCache(true);
+	writeProvenance(bare1, { purpose: "recorded now" });
+	bareGit(["worktree", "unlock", kept], bare);
+	const res = await run(["pass", "--check-provenance", repo], bridge);
+	assert.equal(res.code, 1);
+	const out = res.out;
+	assert.match(out, /dependsOn: schtask:mi-tasks\n  not locked, though something depends on it: lock it/);
+	assert.match(out, /3 worktrees: 3 with provenance, 0 need a look, 1 expired$/);
+	assert.match(res.err, /unlocked/);
+	assert.ok(existsSync(bare), "the legacy cache was not moved");
+});
+
+test("refuses an unhydrated repo without making a cache or changing the doc", async () => {
+	const bridge = await tempBridge("prov-no-cache");
+	const origin = join(tempDir("prov-list-none"), "does-not-exist");
+	const repo = await registerRepo(bridge, "uncached", origin);
+	git(["add", "-A"], bridge);
+	git(["commit", "-qm", "register uncached repo"], bridge);
+	const before = git(["rev-parse", "HEAD"], bridge);
+	const result = await run(["pass", "--check-provenance", repo], bridge);
+	assert.equal(result.code, 1);
+	assert.match(result.err, /no local cache/);
+	assert.equal(existsSync(cachePath(origin)), false);
+	assert.equal(git(["rev-parse", "HEAD"], bridge), before);
+});
+
+test("lists incomplete or malformed provenance as needs-a-look without dropping other records", async () => {
+	const { bridge, repo, kept, bare1 } = await provenanceCache();
+	writeFileSync(provenancePath(bare1), "[provenance]\ncreated = 2026-12-01T00:00:00.000Z\n");
+	const runList = async () => {
+		const r = await run(["pass", "--check-provenance", repo], bridge);
+		assert.equal(r.code, 1);
+		return r.out;
+	};
+	let out = await runList();
+	assert.match(out, /\(bare1\)\n  needs a look: no valid provenance/);
+	assert.match(out, /3 worktrees: 2 with provenance, 1 need a look, 1 expired$/);
+	writeFileSync(provenancePath(kept), "[broken\n");
+	out = await runList();
+	assert.match(out, /\(kept\) locked: runs the tasks; see nosedive-provenance\n  needs a look: no valid provenance/);
+	assert.match(out, /3 worktrees: 1 with provenance, 2 need a look, 1 expired$/);
+});
+
+test("provenance is a repo gate, not a top-level command, and passes read-only with all worktrees recorded", async () => {
+	const { bridge, repo, bare1 } = await provenanceCache();
+	writeProvenance(bare1, { purpose: "recorded now" });
+	const before = git(["rev-parse", "HEAD"], bridge);
+	const help = ok(await run(["--help"], bridge));
+	assert.doesNotMatch(help, /^\s+provenance\s/m);
+	const passHelp = ok(await run(["pass", "--help"], bridge));
+	assert.match(passHelp, /^(?:core:)?repo\n[\s\S]*?pass --check-provenance <repo>/m);
+	const report = ok(await run(["pass", "--check-provenance", repo], bridge));
+	assert.match(report, /3 worktrees: 3 with provenance, 0 need a look, 1 expired/);
+	assert.match(report, /gate check-provenance: passed/);
+	assert.equal(git(["rev-parse", "HEAD"], bridge), before);
+	assert.equal(git(["status", "--porcelain"], bridge), "");
+	assert.notEqual((await run(["provenance"], bridge)).code, 0);
 });
