@@ -322,7 +322,7 @@ async function provenanceCache(legacy = false) {
 
 test("lists each worktree of a bare cache with its provenance and lock, marking expired and the ones that need a look", async () => {
 	const { bridge, repo, kept, old, bare1 } = await provenanceCache();
-	const result = await run(["pass", "--check-provenance", repo], bridge);
+	const result = await run(["pass", "--worktree-audit", repo], bridge);
 	assert.equal(result.code, 1, "an unrecorded worktree fails the gate");
 	const out = result.out;
 	const lines = out.split("\n");
@@ -343,7 +343,7 @@ test("checks a legacy cache without moving it and flags an unlocked dependency",
 	const { bridge, repo, kept, bare, bare1 } = await provenanceCache(true);
 	writeProvenance(bare1, { purpose: "recorded now" });
 	bareGit(["worktree", "unlock", kept], bare);
-	const res = await run(["pass", "--check-provenance", repo], bridge);
+	const res = await run(["pass", "--worktree-audit", repo], bridge);
 	assert.equal(res.code, 1);
 	const out = res.out;
 	assert.match(out, /dependsOn: schtask:mi-tasks\n  not locked, though something depends on it: lock it/);
@@ -359,7 +359,7 @@ test("refuses an unhydrated repo without making a cache or changing the doc", as
 	git(["add", "-A"], bridge);
 	git(["commit", "-qm", "register uncached repo"], bridge);
 	const before = git(["rev-parse", "HEAD"], bridge);
-	const result = await run(["pass", "--check-provenance", repo], bridge);
+	const result = await run(["pass", "--worktree-audit", repo], bridge);
 	assert.equal(result.code, 1);
 	assert.match(result.err, /no local cache/);
 	assert.equal(existsSync(cachePath(origin)), false);
@@ -370,7 +370,7 @@ test("lists incomplete or malformed provenance as needs-a-look without dropping 
 	const { bridge, repo, kept, bare1 } = await provenanceCache();
 	writeFileSync(provenancePath(bare1), "[provenance]\ncreated = 2026-12-01T00:00:00.000Z\n");
 	const runList = async () => {
-		const r = await run(["pass", "--check-provenance", repo], bridge);
+		const r = await run(["pass", "--worktree-audit", repo], bridge);
 		assert.equal(r.code, 1);
 		return r.out;
 	};
@@ -383,18 +383,26 @@ test("lists incomplete or malformed provenance as needs-a-look without dropping 
 	assert.match(out, /3 worktrees: 1 with provenance, 2 need a look, 1 expired$/);
 });
 
-test("provenance is a repo gate, not a top-level command, and passes read-only with all worktrees recorded", async () => {
+test("worktree-audit is the repo gate, not a top-level command, and passes read-only with all worktrees recorded", async () => {
 	const { bridge, repo, bare1 } = await provenanceCache();
 	writeProvenance(bare1, { purpose: "recorded now" });
 	const before = git(["rev-parse", "HEAD"], bridge);
 	const help = ok(await run(["--help"], bridge));
-	assert.doesNotMatch(help, /^\s+provenance\s/m);
+	assert.doesNotMatch(help, /^\s+(?:provenance|worktree-audit)\s/m);
 	const passHelp = ok(await run(["pass", "--help"], bridge));
-	assert.match(passHelp, /^(?:core:)?repo\n[\s\S]*?pass --check-provenance <repo>/m);
-	const report = ok(await run(["pass", "--check-provenance", repo], bridge));
+	assert.match(passHelp, /^(?:core:)?repo\n[\s\S]*?pass --worktree-audit <repo>/m);
+	assert.doesNotMatch(passHelp, /pass --check-provenance <repo>/);
+	const hash = "u" + usageId("pass --worktree-audit <repo>", "01a2c21b-edfe-71f6-a817-8c57873b04a6").slice(0, 8);
+	const usageHelp = ok(await run(["pass", "--help", "--more", hash], bridge));
+	assert.ok(usageHelp.startsWith(`pass --worktree-audit <repo>\nhash: ${hash}\n`));
+	const report = ok(await run(["pass", "--worktree-audit", repo], bridge));
 	assert.match(report, /3 worktrees: 3 with provenance, 0 need a look, 1 expired/);
-	assert.match(report, /gate check-provenance: passed/);
+	assert.match(report, /gate worktree-audit: passed/);
 	assert.equal(git(["rev-parse", "HEAD"], bridge), before);
 	assert.equal(git(["status", "--porcelain"], bridge), "");
+	const old = await run(["pass", "--check-provenance", repo], bridge);
+	assert.equal(old.code, 1);
+	assert.match(old.err, /no gate usage matches `pass --check-provenance /);
 	assert.notEqual((await run(["provenance"], bridge)).code, 0);
+	assert.notEqual((await run(["worktree-audit"], bridge)).code, 0);
 });
