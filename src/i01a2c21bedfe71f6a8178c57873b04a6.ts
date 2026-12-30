@@ -1,13 +1,11 @@
 import type { ActionCall } from "./i01a1336a958f71c7beec4db3195c7966.ts";
-import { i07784d1619595124ae12b504ce58e251 } from "./i07784d1619595124ae12b504ce58e251.ts";
+import { i78ddf929e50e55ada5261523fb50265f } from "./i78ddf929e50e55ada5261523fb50265f.ts";
 
 export async function i01a2c21bedfe71f6a8178c57873b04a6(call: ActionCall): Promise<void> {
-	const { args, ctx } = call;
 	switch (call.usage) {
-		case "u07784d1619595124ae12b504ce58e251":
-			// provenance [<repo>]
-			return i07784d1619595124ae12b504ce58e251(args.repo === undefined ? undefined : String(args.repo), ctx);
+		case "u78ddf929e50e55ada5261523fb50265f": // pass --check-provenance <repo>
+			return i78ddf929e50e55ada5261523fb50265f(call.gate!);
 		default:
-			throw new Error(`provenance has no impl for ${call.usage}`);
+			throw new Error(`check-provenance has no impl for ${call.usage}`);
 	}
 }
