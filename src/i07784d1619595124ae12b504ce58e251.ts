@@ -7,7 +7,7 @@ import { expired, readProvenance } from "./i01a2c21bd9a37334bd25ff79773250fb.ts"
 /**
  * Lists each worktree of a repo with its provenance: who made it, why, its links and its lock.
  *
- * Reads `git worktree list --porcelain` and each worktree's `nosedive-provenance` file. A worktree with no file needs a look; one past
+ * Reads `git worktree list --porcelain` and each worktree's `nosedive-provenance` file. A worktree with no valid file needs a look; one past
  * its `expires` is marked expired. It only reads: it never proposes removing a worktree, and never removes one.
  *
  * @param repo Any directory of the repo, a bare cache included; where it runs when not given.
@@ -41,7 +41,7 @@ export async function i07784d1619595124ae12b504ce58e251(repo: string | undefined
 		const provenance = readProvenance(at);
 		if (provenance === undefined) {
 			counts.look += 1;
-			ctx.out("  needs a look: no provenance");
+			ctx.out("  needs a look: no valid provenance");
 			continue;
 		}
 		counts.recorded += 1;

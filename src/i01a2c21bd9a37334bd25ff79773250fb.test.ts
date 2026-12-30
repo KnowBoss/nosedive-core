@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { i01a2c21bd9a37334bd25ff79773250fb as writeProvenance, expired, lockState, provenancePath, readProvenance } from "./i01a2c21bd9a37334bd25ff79773250fb.ts";
@@ -87,6 +87,8 @@ test("refuses a purpose or a value that is not one line, writing nothing", () =>
 	assert.throws(() => writeProvenance(at, { purpose: "" }), /provenance purpose must be one line of text/);
 	assert.throws(() => writeProvenance(at, { purpose: "two\nlines" }), /provenance purpose must be one line of text/);
 	assert.throws(() => writeProvenance(at, { purpose: "ok", link: ["a\nb"] }), /provenance link must be one line of text/);
+	assert.throws(() => writeProvenance(at, { purpose: "ok", created: "not a date" }), /must be an ISO timestamp/);
+	assert.throws(() => writeProvenance(at, { purpose: "ok", expires: "2026-02-30" }), /must be an ISO date/);
 	assert.equal(readProvenance(at), undefined);
 	assert.throws(() => writeProvenance(tempDir("prov-none"), { purpose: "ok" }), /is no git worktree/);
 });
@@ -95,4 +97,41 @@ test("expired compares the expires date with today", () => {
 	assert.equal(expired({ expires: "2026-12-01" }, "2026-12-29"), true);
 	assert.equal(expired({ expires: "2026-12-29" }, "2026-12-29"), false);
 	assert.equal(expired({}, "2026-12-29"), false);
+	assert.equal(expired({ expires: "0" }, "2026-12-29"), false);
+});
+
+test("empty, incomplete, malformed and unreadable provenance files need a look", () => {
+	const { at } = cacheWithWorktree("prov-incomplete");
+	const path = provenancePath(at);
+	const created = "created = 2026-12-01T00:00:00.000Z";
+	const valid = `[provenance]\n${created}\npurpose = a test\n`;
+	for (const content of [
+		"", "[provenance]\n" + created, "[provenance]\npurpose = a test",
+		valid + "purpose = conflicting\n",
+		`[provenance]\n${created}\npurpose = ""\n`,
+		`[provenance]\n${created}\npurpose = "two\\nlines"\n`,
+		"[provenance]\ncreated = not a date\npurpose = a test\n",
+		valid + "expires = 2026-02-30\n",
+		valid + "dependsOn =\n",
+		valid + "dependsonx = schtask:mi-tasks\n",
+		valid + "[include]\npath = missing\n",
+		valid + "[broken\n",
+	]) {
+		writeFileSync(path, content);
+		assert.equal(readProvenance(at), undefined, JSON.stringify(content));
+	}
+	assert.equal(readProvenance(tempDir("prov-not-repo")), undefined);
+	const unreadable = cacheWithWorktree("prov-unreadable");
+	mkdirSync(provenancePath(unreadable.at));
+	assert.equal(readProvenance(unreadable.at), undefined);
+});
+
+test("locks a worktree before recording a dependency, even if the write fails", () => {
+	const { at } = cacheWithWorktree("prov-write-fails");
+	const { path } = writeProvenance(at, { purpose: "runs the tasks" });
+	// A stuck git-config lock makes the next config write fail on every platform.
+	writeFileSync(path + ".lock", "");
+	assert.throws(() => writeProvenance(at, { purpose: "runs the tasks", dependsOn: ["schtask:mi-tasks"] }), /cannot record dependsOn/);
+	assert.equal(lockState(at), "runs the tasks; see nosedive-provenance");
+	assert.equal(readProvenance(at)!.dependsOn, undefined);
 });

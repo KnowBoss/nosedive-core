@@ -25,7 +25,7 @@ const SECTION = "provenance";
  * Records why a worktree exists in `git rev-parse --git-path nosedive-provenance`, its own admin dir, with `git config -f`.
  *
  * A key already in the file is kept, so a second write never changes when a worktree was made or what a person set; a list value is
- * added once. When the file then names any `dependsOn`, a linked worktree is locked in the same step, so git refuses to remove it.
+ * added once. A linked worktree with an existing or new dependency is locked before its provenance is written, so git refuses to remove it.
  *
  * @param worktree Any directory in the worktree.
  * @param fields What to record.
@@ -33,23 +33,29 @@ const SECTION = "provenance";
  */
 export function i01a2c21bd9a37334bd25ff79773250fb(worktree: string, fields: Provenance): Written {
 	// Every value is checked before any is written, so a refusal writes nothing.
-	const oneLine = (key: string, value: string) => {
-		if (value.trim() === "" || /[\r\n]/.test(value)) throw new Error(`provenance ${key} must be one line of text: ${JSON.stringify(value)}`);
+	const validate = (key: string, value: string) => {
+		const problem = valueProblem(key, value);
+		if (problem) throw new Error(`provenance ${key} ${problem}: ${JSON.stringify(value)}`);
 	};
 	if (fields.purpose === undefined) throw new Error("provenance needs a purpose");
-	for (const key of SCALARS) if (fields[key] !== undefined) oneLine(key, fields[key]);
-	for (const key of LISTS) for (const value of fields[key] ?? []) oneLine(key, value);
+	for (const key of SCALARS) if (fields[key] !== undefined) validate(key, fields[key]);
+	for (const key of LISTS) for (const value of fields[key] ?? []) validate(key, value);
 	const path = provenancePath(worktree);
+	const existing = existsSync(path) ? readFields(path) : {};
+	if (existing === undefined) throw new Error(`cannot read valid provenance fields in ${path}`);
+	// Protect a dependency before any config write: even a failed or interrupted write leaves its linked worktree locked.
+	const hasDependency = (existing.dependsOn?.length ?? 0) > 0 || (fields.dependsOn?.length ?? 0) > 0;
+	const locked = hasDependency ? lock(worktree, existing.purpose ?? fields.purpose) : lockState(worktree) !== undefined;
 	const set: string[] = [];
 	const values: Partial<Record<(typeof SCALARS)[number], string>> = { ...fields, created: fields.created ?? new Date().toISOString() };
 	for (const key of SCALARS) {
 		const value = values[key];
-		if (value === undefined || config(path, "--get", `${SECTION}.${key}`).ok) continue;
+		if (value === undefined || existing[key] !== undefined) continue;
 		must(config(path, `${SECTION}.${key}`, value), `cannot record ${key} in ${path}`);
 		set.push(key);
 	}
 	for (const key of LISTS) {
-		const had = all(path, key);
+		const had = existing[key] ?? [];
 		for (const value of fields[key] ?? []) {
 			if (had.includes(value)) continue;
 			must(config(path, "--add", `${SECTION}.${key}`, value), `cannot record ${key} in ${path}`);
@@ -57,7 +63,6 @@ export function i01a2c21bd9a37334bd25ff79773250fb(worktree: string, fields: Prov
 			set.push(key);
 		}
 	}
-	const locked = all(path, "dependsOn").length > 0 ? lock(worktree, config(path, "--get", `${SECTION}.purpose`).text) : lockState(worktree) !== undefined;
 	return { path, set: [...new Set(set)], locked };
 }
 
@@ -68,25 +73,58 @@ export function provenancePath(worktree: string): string {
 	return resolve(worktree, result.text);
 }
 
-/** A worktree's provenance as its file holds it, or nothing when it has none: a worktree with none needs a look. */
-export function readProvenance(worktree: string): (Partial<Provenance> & { path: string }) | undefined {
-	const path = provenancePath(worktree);
-	if (!existsSync(path)) return undefined;
-	const read: Partial<Provenance> & { path: string } = { path };
-	for (const key of SCALARS) {
-		const got = config(path, "--get", `${SECTION}.${key}`);
-		if (got.ok) read[key] = got.text;
+/** A worktree's provenance, or nothing when it is missing, unreadable, malformed or incomplete: it needs a look. */
+export function readProvenance(worktree: string): (Provenance & { path: string; created: string }) | undefined {
+	let path: string;
+	try {
+		path = provenancePath(worktree);
+	} catch {
+		return undefined;
 	}
-	for (const key of LISTS) {
-		const got = all(path, key);
-		if (got.length > 0) read[key] = got;
+	const fields = readFields(path);
+	if (!fields?.created || !fields.purpose) return undefined;
+	return { path, ...fields, created: fields.created, purpose: fields.purpose };
+}
+
+/** Reads one config snapshot, without following includes. A failed read, unknown field or ambiguous scalar is not a record. */
+function readFields(path: string): Partial<Provenance> | undefined {
+	const got = config(path, "--no-includes", "--null", "--list");
+	if (!got.ok) return undefined;
+	const read: Partial<Provenance> = {};
+	for (const entry of got.raw.split("\0").filter(Boolean)) {
+		const newline = entry.indexOf("\n");
+		if (newline === -1) return undefined;
+		const name = entry.slice(0, newline);
+		const value = entry.slice(newline + 1);
+		const scalar = SCALARS.find((key) => name === `${SECTION}.${key.toLowerCase()}`);
+		const list = LISTS.find((key) => name === `${SECTION}.${key.toLowerCase()}`);
+		if (scalar) {
+			if (read[scalar] !== undefined || valueProblem(scalar, value)) return undefined;
+			read[scalar] = value;
+		} else if (list) {
+			if (valueProblem(list, value)) return undefined;
+			(read[list] ??= []).push(value);
+		} else return undefined;
 	}
 	return read;
 }
 
+/** Both the writer and reader check known values; blank or invalid dates must not look like valid provenance. */
+function valueProblem(key: string, value: string): string | undefined {
+	if (value.trim() === "" || /[\r\n\0]/.test(value)) return "must be one line of text";
+	if (key === "expires" && !isoDate(value)) return "must be an ISO date";
+	if (key === "created" && (!isoDate(value.slice(0, 10)) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value)))) return "must be an ISO timestamp";
+	return undefined;
+}
+
+function isoDate(value: string): boolean {
+	const time = Date.parse(value);
+	return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
 /** Whether a provenance's `expires` date has passed on `today`, an ISO date. */
 export function expired(provenance: Partial<Provenance>, today = new Date().toISOString().slice(0, 10)): boolean {
-	return provenance.expires !== undefined && provenance.expires.slice(0, 10) < today;
+	return provenance.expires !== undefined && isoDate(provenance.expires) && provenance.expires < today;
 }
 
 /** A linked worktree's lock reason, or nothing when it is not locked; a main checkout is never locked. */
@@ -111,11 +149,6 @@ function lock(worktree: string, purpose: string): boolean {
 	must(top, `${worktree} is no git worktree`);
 	must(git(worktree, "worktree", "lock", "--reason", `${purpose}; see nosedive-provenance`, top.text), `cannot lock ${top.text}`);
 	return true;
-}
-
-function all(path: string, key: string): string[] {
-	const got = config(path, "--get-all", "-z", `${SECTION}.${key}`);
-	return got.ok ? got.raw.split("\0").filter((value) => value !== "") : [];
 }
 
 function config(path: string, ...args: string[]): { ok: boolean; text: string; raw: string } {
